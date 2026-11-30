@@ -1,0 +1,6 @@
+{
+  "name": "Kare",
+  "description": "Fotoğraf, video, hikaye ve gerçek zamanlı mesajlaşma sunan modern Türkçe sosyal medya platformu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
