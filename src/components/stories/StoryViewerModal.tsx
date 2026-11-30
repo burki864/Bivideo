@@ -1,8 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Send,
+  Star,
+  Trash2,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
-import type { StoryGroup } from '../../types/database';
+import type { Profile, StoryGroup } from '../../types/database';
 import { formatRelativeTimeTr, sanitizeMediaUrl } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
 import { useToast } from '../ui/Toast';
@@ -25,12 +35,17 @@ export function StoryViewerModal({
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+  const [viewers, setViewers] = useState<Profile[]>([]);
+  const [viewersOpen, setViewersOpen] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const group = groups[groupIdx];
   const story = group?.stories[storyIdx];
+  const isOwnStory = story?.user_id === user?.id;
 
-  // Hikaye görüntüleme kaydı
+  // Hikaye görüntüleme kaydı + kendi hikayemse görüntüleyenleri getir
   useEffect(() => {
     if (!supabase || !user || !story) return;
     supabase
@@ -40,6 +55,25 @@ export function StoryViewerModal({
         { onConflict: 'story_id,viewer_id', ignoreDuplicates: true }
       )
       .then(() => {});
+
+    if (story.user_id === user.id) {
+      supabase
+        .from('story_views')
+        .select('viewer_id, profiles:viewer_id(*)')
+        .eq('story_id', story.id)
+        .neq('viewer_id', user.id)
+        .then(({ data }) => {
+          const list = (data || [])
+            .map((r: { profiles: Profile | Profile[] | null }) =>
+              Array.isArray(r.profiles) ? r.profiles[0] : r.profiles
+            )
+            .filter(Boolean) as Profile[];
+          setViewers(list);
+        });
+    } else {
+      setViewers([]);
+    }
+    setViewersOpen(false);
   }, [story, user]);
 
   const goNext = useCallback(() => {
@@ -73,9 +107,8 @@ export function StoryViewerModal({
     }
   }, [storyIdx, groupIdx, groups]);
 
-  // Fotoğraf hikayeleri için otomatik zamanlayıcı
   useEffect(() => {
-    if (!story || story.media_type === 'video' || paused) return;
+    if (!story || story.media_type === 'video' || paused || viewersOpen) return;
 
     const durationMs = 6000;
     const intervalMs = 50;
@@ -93,9 +126,8 @@ export function StoryViewerModal({
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [story, paused, goNext]);
+  }, [story, paused, viewersOpen, goNext]);
 
-  // Klavye kontrolleri
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -107,7 +139,7 @@ export function StoryViewerModal({
   }, [onClose, goNext, goPrev]);
 
   const handleDeleteStory = async () => {
-    if (!supabase || !user || !story || story.user_id !== user.id) return;
+    if (!supabase || !user || !story || !isOwnStory) return;
     const { error } = await supabase
       .from('stories')
       .delete()
@@ -122,10 +154,48 @@ export function StoryViewerModal({
     }
   };
 
-  if (!group || !story) return null;
+  const handleReplyStory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase || !user || !story || isOwnStory) return;
+    const trimmed = replyText.trim();
+    if (!trimmed || sendingReply) return;
 
+    setSendingReply(true);
+    try {
+      const [u1, u2] = [user.id, story.user_id].sort();
+      let { data: convo } = await supabase
+        .from('conversations')
+        .select('id')
+        .eq('user_one_id', u1)
+        .eq('user_two_id', u2)
+        .maybeSingle();
+
+      if (!convo) {
+        const { data: created } = await supabase
+          .from('conversations')
+          .insert({ user_one_id: u1, user_two_id: u2 })
+          .select('id')
+          .single();
+        convo = created;
+      }
+
+      if (convo) {
+        await supabase.from('messages').insert({
+          conversation_id: convo.id,
+          sender_id: user.id,
+          receiver_id: story.user_id,
+          content: `Hikayene yanıt: ${trimmed}`,
+        });
+        setReplyText('');
+        showToast('Yanıtın direkt mesaj olarak gönderildi.', 'success');
+      }
+    } finally {
+      setSendingReply(false);
+    }
+  };
+
+  if (!group || !story) return null;
   const safeUrl = sanitizeMediaUrl(story.media_url);
-  const isOwnStory = story.user_id === user?.id;
 
   return (
     <div
@@ -134,7 +204,6 @@ export function StoryViewerModal({
       aria-label={`@${group.user.username} hikayesi`}
       className="fixed inset-0 z-50 bg-black flex items-center justify-center sm:p-4"
     >
-      {/* Masaüstü önceki/sonraki butonları */}
       <button
         type="button"
         onClick={goPrev}
@@ -146,6 +215,7 @@ export function StoryViewerModal({
 
       <div
         onPointerDown={() => {
+          if (viewersOpen) return;
           setPaused(true);
           videoRef.current?.pause();
         }}
@@ -163,7 +233,9 @@ export function StoryViewerModal({
             return (
               <div key={s.id} className="flex-1 h-1 rounded-full bg-white/30 overflow-hidden">
                 <div
-                  className="h-full bg-white transition-[width] duration-75"
+                  className={`h-full transition-[width] duration-75 ${
+                    s.audience === 'close_friends' ? 'bg-emerald-400' : 'bg-white'
+                  }`}
                   style={{ width }}
                 />
               </div>
@@ -172,13 +244,26 @@ export function StoryViewerModal({
         </div>
 
         {/* Üst Bilgi Scrim */}
-        <div className="absolute top-0 inset-x-0 z-20 pt-7 pb-6 px-4 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center justify-between">
+        <div className="absolute top-0 inset-x-0 z-20 pt-7 pb-6 px-4 bg-gradient-to-b from-black/80 via-black/40 to-transparent flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <Avatar src={group.user.avatar_url} username={group.user.username} size="sm" />
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-white truncate">
-                @{group.user.username}
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-semibold text-white truncate">
+                  @{group.user.username}
+                </p>
+                {story.audience === 'close_friends' && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-300">
+                    <Star className="w-3 h-3 fill-emerald-400 text-emerald-400" />
+                    Yakın Arkadaşlar
+                  </span>
+                )}
+                {story.audience === 'followers' && (
+                  <span className="text-[10px] font-medium text-sky-300">
+                    Takip Ettiklerin
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] text-white/75">
                 {formatRelativeTimeTr(story.created_at)}
               </p>
@@ -250,16 +335,97 @@ export function StoryViewerModal({
           />
         ) : null}
 
-        {/* Dokunma alanları (Sol: Önceki, Sağ: Sonraki) */}
-        <div className="absolute inset-y-16 inset-x-0 z-10 grid grid-cols-2">
+        {/* Dokunma alanları */}
+        <div className="absolute inset-y-20 inset-x-0 z-10 grid grid-cols-2">
           <div onClick={goPrev} className="cursor-pointer" />
           <div onClick={goNext} className="cursor-pointer" />
         </div>
 
-        {/* Alt Açıklama */}
-        {story.caption && (
-          <div className="absolute bottom-0 inset-x-0 z-20 p-5 pt-12 bg-gradient-to-t from-black/80 via-black/40 to-transparent">
+        {/* Alt Açıklama ve DM Yanıt / Görüntüleyenler */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute bottom-0 inset-x-0 z-20 p-4 pt-12 bg-gradient-to-t from-black/85 via-black/45 to-transparent space-y-3"
+        >
+          {story.caption && (
             <p className="text-sm text-white text-center leading-relaxed">{story.caption}</p>
+          )}
+
+          {isOwnStory ? (
+            <div className="flex justify-start">
+              <button
+                type="button"
+                onClick={() => setViewersOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 backdrop-blur-md text-white text-xs font-medium hover:bg-white/25 transition-colors"
+              >
+                <Eye className="w-4 h-4" />
+                <span className="font-mono tabular-nums">{viewers.length}</span>
+                <span>Görüntüleyen</span>
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleReplyStory} className="flex items-center gap-2">
+              <input
+                type="text"
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                onFocus={() => setPaused(true)}
+                onBlur={() => setPaused(false)}
+                placeholder={`@${group.user.username} kullanıcısına mesaj gönder...`}
+                className="flex-1 px-4 py-2.5 rounded-full border border-white/25 bg-black/45 backdrop-blur-md text-sm text-white placeholder:text-white/60 focus:outline-none focus:border-white"
+              />
+              <button
+                type="submit"
+                disabled={!replyText.trim() || sendingReply}
+                aria-label="Yanıt gönder"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white flex items-center justify-center transition-colors"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          )}
+        </div>
+
+        {/* Kendi hikayem için Görüntüleyenler Çekmecesi */}
+        {viewersOpen && isOwnStory && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="animate-sheet-up absolute inset-x-0 bottom-0 z-30 max-h-[60%] bg-zinc-950/95 backdrop-blur-xl border-t border-white/15 rounded-t-3xl p-4 flex flex-col gap-3"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-semibold text-white">
+                Görüntüleyenler ({viewers.length})
+              </p>
+              <button
+                type="button"
+                onClick={() => setViewersOpen(false)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto space-y-2.5">
+              {viewers.length === 0 ? (
+                <p className="text-xs text-zinc-400 py-4 text-center">
+                  Henüz kimse hikayeni görmedi.
+                </p>
+              ) : (
+                viewers.map((v) => (
+                  <div key={v.id} className="flex items-center gap-3">
+                    <Avatar src={v.avatar_url} username={v.username} size="sm" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white truncate">
+                        @{v.username}
+                      </p>
+                      {v.full_name && (
+                        <p className="text-[11px] text-zinc-400 truncate">{v.full_name}</p>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
       </div>

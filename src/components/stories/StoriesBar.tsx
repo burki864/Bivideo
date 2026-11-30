@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Star } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
 import type { Profile, Story, StoryGroup } from '../../types/database';
 import { Avatar } from '../ui/Avatar';
 import { StoriesSkeleton } from '../ui/Skeletons';
 import { StoryViewerModal } from './StoryViewerModal';
+import { CloseFriendsModal } from './CloseFriendsModal';
 
 interface StoriesBarProps {
   onAddStoryClick: () => void;
@@ -17,6 +18,7 @@ export function StoriesBar({ onAddStoryClick, refreshSignal }: StoriesBarProps) 
   const [groups, setGroups] = useState<StoryGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeGroupIndex, setActiveGroupIndex] = useState<number | null>(null);
+  const [closeFriendsOpen, setCloseFriendsOpen] = useState(false);
 
   const loadStories = useCallback(async () => {
     if (!supabase || !user) return;
@@ -45,11 +47,13 @@ export function StoriesBar({ onAddStoryClick, refreshSignal }: StoriesBarProps) 
       if (existing) {
         existing.stories.push(story);
         if (!isViewed) existing.hasUnviewed = true;
+        if (story.audience === 'close_friends') existing.hasCloseFriendsStory = true;
       } else {
         map.set(raw.user_id, {
           user: raw.profiles as Profile,
           stories: [story],
           hasUnviewed: !isViewed,
+          hasCloseFriendsStory: story.audience === 'close_friends',
         });
       }
     }
@@ -79,7 +83,21 @@ export function StoriesBar({ onAddStoryClick, refreshSignal }: StoriesBarProps) 
 
   return (
     <>
-      <div className="bg-white dark:bg-zinc-900/70 border border-zinc-200 dark:border-white/[0.08] rounded-2xl px-4 py-3.5">
+      <div className="bg-white dark:bg-zinc-900/70 border border-zinc-200 dark:border-white/[0.08] rounded-2xl px-4 py-3.5 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+            Hikayeler
+          </span>
+          <button
+            type="button"
+            onClick={() => setCloseFriendsOpen(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
+          >
+            <Star className="w-3.5 h-3.5 fill-emerald-500 text-emerald-500" />
+            <span>Yakın Arkadaşlar</span>
+          </button>
+        </div>
+
         <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
           {/* Kendi Hikayen / Ekle */}
           <div className="flex flex-col items-center gap-1.5 shrink-0">
@@ -101,6 +119,7 @@ export function StoriesBar({ onAddStoryClick, refreshSignal }: StoriesBarProps) 
                   size="lg"
                   hasStory={Boolean(ownGroup)}
                   storyViewed={ownGroup ? !ownGroup.hasUnviewed : true}
+                  isCloseFriendsStory={ownGroup?.hasCloseFriendsStory}
                 />
               </button>
               <button
@@ -134,6 +153,7 @@ export function StoriesBar({ onAddStoryClick, refreshSignal }: StoriesBarProps) 
                     size="lg"
                     hasStory
                     storyViewed={!group.hasUnviewed}
+                    isCloseFriendsStory={group.hasCloseFriendsStory}
                   />
                 </div>
                 <span className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300 max-w-[68px] truncate">
@@ -161,6 +181,14 @@ export function StoriesBar({ onAddStoryClick, refreshSignal }: StoriesBarProps) 
           }}
         />
       )}
+
+      <CloseFriendsModal
+        open={closeFriendsOpen}
+        onClose={() => {
+          setCloseFriendsOpen(false);
+          loadStories();
+        }}
+      />
     </>
   );
 }

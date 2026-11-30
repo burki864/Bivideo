@@ -1,34 +1,57 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   Camera,
   CheckCircle2,
+  CloudRain,
   Database,
   Loader2,
+  Lock,
   LogOut,
   Moon,
   Save,
+  Snowflake,
+  Sparkles,
+  Star,
   Sun,
   XCircle,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
 import { useUsernameCheck } from '../../hooks/useUsernameCheck';
+import type { WeatherEffect } from '../../types/database';
 import { translateAuthErrorTr } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
 import { AvatarCropModal } from './AvatarCropModal';
+import { CloseFriendsModal } from '../stories/CloseFriendsModal';
 import { SupabaseSetupModal } from '../setup/SupabaseSetupModal';
 import { useToast } from '../ui/Toast';
 
 export function SettingsView() {
-  const { user, profile, theme, setTheme, refreshProfile, signOut } = useAuth();
+  const {
+    user,
+    profile,
+    theme,
+    weatherEffect,
+    notificationsEnabled,
+    setTheme,
+    setWeatherEffect,
+    setNotificationsEnabled,
+    refreshProfile,
+    signOut,
+  } = useAuth();
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [username, setUsername] = useState(profile?.username || '');
   const [fullName, setFullName] = useState(profile?.full_name || '');
   const [bio, setBio] = useState(profile?.bio || '');
+  const [isPrivate, setIsPrivate] = useState<boolean>(Boolean(profile?.is_private));
+  const [privacyBusy, setPrivacyBusy] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const [closeFriendsOpen, setCloseFriendsOpen] = useState(false);
   const [sqlModalOpen, setSqlModalOpen] = useState(false);
 
   useEffect(() => {
@@ -36,6 +59,7 @@ export function SettingsView() {
       setUsername(profile.username);
       setFullName(profile.full_name || '');
       setBio(profile.bio || '');
+      setIsPrivate(Boolean(profile.is_private));
     }
   }, [profile]);
 
@@ -56,9 +80,10 @@ export function SettingsView() {
 
   const handleConfirmCrop = async (croppedBlob: Blob) => {
     if (!supabase || !user) return;
+    const client = supabase;
     const filePath = `${user.id}/avatar-${Date.now()}.jpg`;
 
-    const { error: uploadError } = await supabase.storage
+    const { error: uploadError } = await client.storage
       .from('avatars')
       .upload(filePath, croppedBlob, {
         contentType: 'image/jpeg',
@@ -70,9 +95,9 @@ export function SettingsView() {
       return;
     }
 
-    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(filePath);
+    const { data: urlData } = client.storage.from('avatars').getPublicUrl(filePath);
 
-    const { error: updateErr } = await supabase
+    const { error: updateErr } = await client
       .from('profiles')
       .update({ avatar_url: urlData.publicUrl })
       .eq('id', user.id);
@@ -91,6 +116,7 @@ export function SettingsView() {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supabase || !user || !profile) return;
+    const client = supabase;
 
     if (usernameCheck.status === 'taken') {
       showToast('Bu kullanıcı adı alınmış.', 'error');
@@ -103,9 +129,8 @@ export function SettingsView() {
 
     setSaving(true);
 
-    // Sunucu tarafı son kontrol (kullanıcı adı değiştiyse)
     if (usernameCheck.status === 'available') {
-      const { data: available } = await supabase.rpc('check_username_available', {
+      const { data: available } = await client.rpc('check_username_available', {
         requested_username: usernameCheck.normalized,
         exclude_user_id: user.id,
       });
@@ -116,7 +141,7 @@ export function SettingsView() {
       }
     }
 
-    const { error } = await supabase
+    const { error } = await client
       .from('profiles')
       .update({
         username: usernameCheck.normalized,
@@ -134,16 +159,66 @@ export function SettingsView() {
     setSaving(false);
   };
 
+  const handleTogglePrivate = async () => {
+    if (!supabase || !user || privacyBusy) return;
+    const client = supabase;
+    setPrivacyBusy(true);
+    const nextVal = !isPrivate;
+    setIsPrivate(nextVal);
+    const { error } = await client
+      .from('profiles')
+      .update({ is_private: nextVal })
+      .eq('id', user.id);
+
+    if (error) {
+      setIsPrivate(!nextVal);
+      showToast('Hesap gizlilik ayarı değiştirilemedi.', 'error');
+    } else {
+      await refreshProfile();
+      showToast(
+        nextVal
+          ? 'Hesabın artık gizli. Yalnızca onayladığın kişiler seni takip edebilir.'
+          : 'Hesabın herkese açık hale getirildi.',
+        'success'
+      );
+    }
+    setPrivacyBusy(false);
+  };
+
+  const handleToggleNotif = async () => {
+    const next = !notificationsEnabled;
+    const result = await setNotificationsEnabled(next);
+    if (next && !result) {
+      showToast('Tarayıcı bildirim izni verilmedi.', 'info');
+    } else {
+      showToast(
+        result ? 'Anlık bildirimler açıldı!' : 'Anlık bildirimler kapatıldı.',
+        result ? 'success' : 'info'
+      );
+    }
+  };
+
   const canSave =
     !saving &&
     (usernameCheck.status === 'available' || usernameCheck.status === 'unchanged');
+
+  const weatherOptions: {
+    id: WeatherEffect;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'none', label: 'Kapalı', icon: Sparkles },
+    { id: 'snow', label: 'Kar Yağışı', icon: Snowflake },
+    { id: 'rain', label: 'Yağmur', icon: CloudRain },
+    { id: 'aurora', label: 'Parıltı', icon: Sparkles },
+  ];
 
   return (
     <div className="max-w-2xl mx-auto px-3 sm:px-6 py-6 space-y-6">
       <div>
         <h1 className="font-display font-bold text-2xl tracking-tight">Ayarlar</h1>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Profil bilgilerini, görünüm tercihlerini ve hesap ayarlarını yönet.
+          Profil bilgilerini, gizlilik tercihlerini, bildirimleri ve tema efektlerini yönet.
         </p>
       </div>
 
@@ -178,6 +253,95 @@ export function SettingsView() {
           <Camera className="w-4 h-4" />
           <span>Fotoğraf Değiştir</span>
         </button>
+      </section>
+
+      {/* Gizlilik, Yakın Arkadaşlar ve Bildirimler */}
+      <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900/70 divide-y divide-zinc-200 dark:divide-white/[0.08]">
+        {/* Gizli Hesap */}
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center shrink-0 mt-0.5">
+              <Lock className="w-4 h-4 text-rose-500" />
+            </div>
+            <div>
+              <h2 className="font-display font-semibold text-sm">Gizli Hesap</h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                Açıkken kimse seni doğrudan takip edemez ve gönderilerini göremez; yalnızca onayladığın kişiler takip edebilir.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isPrivate}
+            disabled={privacyBusy}
+            onClick={handleTogglePrivate}
+            className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+              isPrivate ? 'bg-rose-600' : 'bg-zinc-300 dark:bg-zinc-700'
+            }`}
+          >
+            <span
+              className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                isPrivate ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* Yakın Arkadaşlar Yönetimi */}
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center shrink-0 mt-0.5">
+              <Star className="w-4 h-4 text-emerald-500 fill-emerald-500" />
+            </div>
+            <div>
+              <h2 className="font-display font-semibold text-sm">Yakın Arkadaşlar</h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Özel hikaye ve notlarını yalnızca seçtiğin kişilerle paylaş.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setCloseFriendsOpen(true)}
+            className="px-3.5 py-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-medium whitespace-nowrap shrink-0"
+          >
+            Listeyi Yönet
+          </button>
+        </div>
+
+        {/* Anlık Bildirimler */}
+        <div className="p-5 flex items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center shrink-0 mt-0.5">
+              <Bell className="w-4 h-4 text-sky-500" />
+            </div>
+            <div>
+              <h2 className="font-display font-semibold text-sm">Anlık Bildirimler</h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Takip, mesaj ve aramalar için tarayıcı ve cihaz bildirimlerini aç veya kapat.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={notificationsEnabled}
+            onClick={handleToggleNotif}
+            className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+              notificationsEnabled ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-700'
+            }`}
+          >
+            <span
+              className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                notificationsEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       </section>
 
       {/* Profil Bilgileri Formu */}
@@ -286,8 +450,8 @@ export function SettingsView() {
         </div>
       </form>
 
-      {/* Görünüm ve Tema Ayarları */}
-      <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900/70 p-5 sm:p-6 space-y-4">
+      {/* Görünüm Teması & Arka Plan Hava Efektleri */}
+      <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900/70 p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="font-display font-semibold text-base">Görünüm Teması</h2>
@@ -323,6 +487,37 @@ export function SettingsView() {
             </button>
           </div>
         </div>
+
+        <div className="pt-4 border-t border-zinc-200 dark:border-white/[0.08] space-y-2.5">
+          <div>
+            <h3 className="font-display font-semibold text-sm">Arka Plan Atmosfer Efekti</h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Arayüzün arkasında hafif, akıcı kar veya yağmur animasyonu oynat.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {weatherOptions.map((opt) => {
+              const Icon = opt.icon;
+              const active = weatherEffect === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setWeatherEffect(opt.id)}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs font-medium transition-all ${
+                    active
+                      ? 'border-rose-500 bg-rose-500/10 text-rose-500'
+                      : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       {/* Veritabanı Şeması ve Çıkış */}
@@ -353,6 +548,11 @@ export function SettingsView() {
           setCropSrc(null);
         }}
         onConfirm={handleConfirmCrop}
+      />
+
+      <CloseFriendsModal
+        open={closeFriendsOpen}
+        onClose={() => setCloseFriendsOpen(false)}
       />
 
       <SupabaseSetupModal open={sqlModalOpen} onClose={() => setSqlModalOpen(false)} />

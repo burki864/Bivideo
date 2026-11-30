@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Film, Heart, MessageCircle, Search, Users, X } from 'lucide-react';
+import { Film, Heart, Lock, MessageCircle, Search, Users, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
 import type { Post, Profile } from '../../types/database';
@@ -14,47 +14,72 @@ interface ExploreViewProps {
 
 type ExploreFilter = 'trending' | 'recent' | 'image' | 'video';
 
+function sanitizeSearchTerm(raw: string): string {
+  // PostgREST .or() filtresini bozabilecek karakterleri temizle
+  return raw.trim().replace(/^@/, '').replace(/[,()%*\\]/g, '');
+}
+
 export function ExploreView({ onProfileClick }: ExploreViewProps) {
   const { user } = useAuth();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ExploreFilter>('trending');
   const [foundUsers, setFoundUsers] = useState<Profile[]>([]);
+  const [suggestedUsers, setSuggestedUsers] = useState<Profile[]>([]);
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [posts, setPosts] = useState<Post[]>([]);
   const [loadingPosts, setLoadingPosts] = useState(true);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [activeCommentPostId, setActiveCommentPostId] = useState<string | null>(null);
 
-  // Kullanıcı arama (debounced)
+  // Keşfet açıldığında popüler kullanıcı önerileri
   useEffect(() => {
-    const trimmed = query.trim().replace(/^@/, '');
-    if (!supabase || !trimmed) {
+    if (!supabase || !user) return;
+    supabase
+      .from('profiles')
+      .select('*')
+      .neq('id', user.id)
+      .order('followers_count', { ascending: false })
+      .limit(6)
+      .then(({ data }) => {
+        setSuggestedUsers((data || []) as Profile[]);
+      });
+  }, [user]);
+
+  // Kullanıcı arama (debounced, özel karakter korumalı)
+  useEffect(() => {
+    const cleaned = sanitizeSearchTerm(query);
+    if (!supabase || !cleaned) {
       setFoundUsers([]);
       setSearchingUsers(false);
       return;
     }
 
+    const client = supabase;
     setSearchingUsers(true);
     const timer = window.setTimeout(async () => {
-      const safePattern = `%${trimmed}%`;
-      const { data } = await supabase!
+      const safePattern = `%${cleaned}%`;
+      const { data, error } = await client
         .from('profiles')
         .select('*')
         .or(`username.ilike.${safePattern},full_name.ilike.${safePattern}`)
-        .limit(12);
+        .order('followers_count', { ascending: false })
+        .limit(15);
 
-      setFoundUsers((data || []) as Profile[]);
+      if (!error) {
+        setFoundUsers((data || []) as Profile[]);
+      }
       setSearchingUsers(false);
-    }, 300);
+    }, 240);
 
     return () => window.clearTimeout(timer);
   }, [query]);
 
   const loadExplorePosts = useCallback(async () => {
     if (!supabase || !user) return;
+    const client = supabase;
     setLoadingPosts(true);
 
-    let req = supabase.from('posts').select('*, profiles(*)').limit(36);
+    let req = client.from('posts').select('*, profiles(*)').limit(36);
 
     if (filter === 'image') {
       req = req.eq('media_type', 'image').order('created_at', { ascending: false });
@@ -66,9 +91,9 @@ export function ExploreView({ onProfileClick }: ExploreViewProps) {
       req = req.order('created_at', { ascending: false });
     }
 
-    const trimmed = query.trim().replace(/^@/, '');
-    if (trimmed) {
-      req = req.ilike('caption', `%${trimmed}%`);
+    const cleaned = sanitizeSearchTerm(query);
+    if (cleaned) {
+      req = req.ilike('caption', `%${cleaned}%`);
     }
 
     const { data } = await req;
@@ -77,8 +102,8 @@ export function ExploreView({ onProfileClick }: ExploreViewProps) {
     if (raw.length > 0) {
       const ids = raw.map((p) => p.id);
       const [{ data: likesData }, { data: savesData }] = await Promise.all([
-        supabase.from('likes').select('post_id').eq('user_id', user.id).in('post_id', ids),
-        supabase.from('saved_posts').select('post_id').eq('user_id', user.id).in('post_id', ids),
+        client.from('likes').select('post_id').eq('user_id', user.id).in('post_id', ids),
+        client.from('saved_posts').select('post_id').eq('user_id', user.id).in('post_id', ids),
       ]);
       const likedSet = new Set((likesData || []).map((l: { post_id: string }) => l.post_id));
       const savedSet = new Set((savesData || []).map((s: { post_id: string }) => s.post_id));
@@ -100,6 +125,9 @@ export function ExploreView({ onProfileClick }: ExploreViewProps) {
     loadExplorePosts();
   }, [loadExplorePosts]);
 
+  const cleanedQuery = sanitizeSearchTerm(query);
+  const displayedUsers = cleanedQuery ? foundUsers : suggestedUsers;
+
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-6 py-5 space-y-6">
       {/* Arama Çubuğu */}
@@ -110,7 +138,7 @@ export function ExploreView({ onProfileClick }: ExploreViewProps) {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Kullanıcı adı veya gönderi açıklaması ara..."
+            placeholder="Kullanıcı adı, ad soyad veya gönderi açıklaması ara..."
             className="w-full pl-11 pr-10 py-3 rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-zinc-900/70 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/40"
           />
           {query && (
@@ -149,12 +177,12 @@ export function ExploreView({ onProfileClick }: ExploreViewProps) {
         </div>
       </div>
 
-      {/* Kullanıcı Arama Sonuçları */}
-      {query.trim().length > 0 && (
+      {/* Kullanıcı Arama / Önerilen Kişiler */}
+      {(cleanedQuery.length > 0 || suggestedUsers.length > 0) && (
         <section className="space-y-3">
           <div className="flex items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
             <Users className="w-4 h-4" />
-            <span>Kullanıcılar</span>
+            <span>{cleanedQuery ? 'Kullanıcı Sonuçları' : 'Önerilen Kişiler'}</span>
           </div>
 
           {searchingUsers ? (
@@ -166,13 +194,13 @@ export function ExploreView({ onProfileClick }: ExploreViewProps) {
                 />
               ))}
             </div>
-          ) : foundUsers.length === 0 ? (
+          ) : displayedUsers.length === 0 ? (
             <p className="text-sm text-zinc-500 dark:text-zinc-400 py-2">
               Eşleşen kullanıcı bulunamadı.
             </p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {foundUsers.map((person) => (
+              {displayedUsers.map((person) => (
                 <button
                   key={person.id}
                   type="button"
@@ -186,9 +214,14 @@ export function ExploreView({ onProfileClick }: ExploreViewProps) {
                     isOnline={person.is_online}
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                      @{person.username}
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                        @{person.username}
+                      </p>
+                      {person.is_private && (
+                        <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
+                      )}
+                    </div>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                       {person.full_name || `${formatCountTr(person.followers_count)} takipçi`}
                     </p>

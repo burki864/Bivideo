@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
   Compass,
+  Film,
   Home,
   MessageCircle,
   Moon,
@@ -12,7 +13,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
-import type { AppTab } from '../../types/database';
+import type { AppTab, Message, NotificationItem } from '../../types/database';
 import { Avatar } from '../ui/Avatar';
 
 interface AppShellProps {
@@ -30,38 +31,66 @@ export function AppShell({
   onOpenUpload,
   children,
 }: AppShellProps) {
-  const { user, profile, theme, setTheme } = useAuth();
+  const { user, profile, theme, setTheme, triggerBrowserNotification } = useAuth();
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
 
   const refreshBadges = useCallback(async () => {
     if (!supabase || !user) return;
-    const [{ count: msgCount }, { count: notifCount }] = await Promise.all([
-      supabase
-        .from('messages')
-        .select('id', { count: 'exact', head: true })
-        .eq('receiver_id', user.id)
-        .eq('is_read', false),
-      supabase
-        .from('notifications')
-        .select('id', { count: 'exact', head: true })
-        .eq('recipient_id', user.id)
-        .eq('is_read', false),
-    ]);
+    const client = supabase;
+    const [{ count: msgCount }, { count: notifCount }, { count: reqCount }] =
+      await Promise.all([
+        client
+          .from('messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('receiver_id', user.id)
+          .eq('is_read', false),
+        client
+          .from('notifications')
+          .select('id', { count: 'exact', head: true })
+          .eq('recipient_id', user.id)
+          .eq('is_read', false),
+        client
+          .from('follow_requests')
+          .select('id', { count: 'exact', head: true })
+          .eq('target_id', user.id)
+          .eq('status', 'pending'),
+      ]);
     setUnreadMessages(msgCount || 0);
-    setUnreadNotifications(notifCount || 0);
+    setUnreadNotifications((notifCount || 0) + (reqCount || 0));
   }, [user]);
 
   useEffect(() => {
     refreshBadges();
     if (!supabase || !user) return;
+    const client = supabase;
 
-    const channel = supabase
+    const channel = client
       .channel(`app-badges-${user.id}`)
       .on(
         'postgres_changes',
         {
-          event: '*',
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: `receiver_id=eq.${user.id}`,
+        },
+        (payload) => {
+          refreshBadges();
+          const newMsg = payload.new as Message;
+          if (activeTab !== 'messages') {
+            triggerBrowserNotification(
+              'Yeni Mesaj - Bivideo',
+              newMsg.content ||
+                (newMsg.media_type === 'video' ? 'Sana bir video gönderdi' : 'Sana bir fotoğraf gönderdi')
+            );
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
           schema: 'public',
           table: 'messages',
           filter: `receiver_id=eq.${user.id}`,
@@ -71,19 +100,53 @@ export function AppShell({
       .on(
         'postgres_changes',
         {
-          event: '*',
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `recipient_id=eq.${user.id}`,
+        },
+        (payload) => {
+          refreshBadges();
+          const n = payload.new as NotificationItem;
+          const label =
+            n.type === 'like'
+              ? 'Gönderin beğenildi!'
+              : n.type === 'comment'
+              ? 'Gönderine yeni bir yorum yapıldı!'
+              : n.type === 'follow_request'
+              ? 'Yeni bir takip isteğin var!'
+              : n.type === 'follow'
+              ? 'Yeni bir takipçin var!'
+              : 'Yeni bir bildirimin var!';
+          triggerBrowserNotification('Bivideo', label);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
           schema: 'public',
           table: 'notifications',
           filter: `recipient_id=eq.${user.id}`,
         },
         () => refreshBadges()
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'follow_requests',
+          filter: `target_id=eq.${user.id}`,
+        },
+        () => refreshBadges()
+      )
       .subscribe();
 
     return () => {
-      supabase?.removeChannel(channel);
+      client.removeChannel(channel);
     };
-  }, [user, refreshBadges]);
+  }, [user, activeTab, refreshBadges, triggerBrowserNotification]);
 
   const navItems: {
     id: AppTab | 'upload';
@@ -97,6 +160,12 @@ export function AppShell({
       label: 'Ana Sayfa',
       icon: Home,
       onClick: () => onSelectTab('feed'),
+    },
+    {
+      id: 'reels',
+      label: 'Reels',
+      icon: Film,
+      onClick: () => onSelectTab('reels'),
     },
     {
       id: 'explore',
@@ -139,7 +208,7 @@ export function AppShell({
   ];
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-[#09090b] text-zinc-950 dark:text-zinc-50 flex flex-col md:flex-row">
+    <div className="min-h-screen bg-zinc-50 dark:bg-[#09090b] text-zinc-950 dark:text-zinc-50 flex flex-col md:flex-row relative">
       {/* Masaüstü Sol Kenar Çubuğu */}
       <aside className="hidden md:flex md:flex-col md:fixed md:inset-y-0 md:left-0 md:w-20 lg:w-64 z-30 border-r border-zinc-200 dark:border-white/[0.08] bg-white/85 dark:bg-zinc-950/85 backdrop-blur-xl px-3 lg:px-4 py-6 justify-between">
         <div className="space-y-6">
@@ -156,7 +225,7 @@ export function AppShell({
             </span>
           </button>
 
-          <nav aria-label="Ana menü" className="space-y-1.5">
+          <nav aria-label="Ana menü" className="space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = item.id !== 'upload' && activeTab === item.id;
@@ -165,7 +234,7 @@ export function AppShell({
                   key={item.id}
                   type="button"
                   onClick={item.onClick}
-                  className={`w-full min-h-[46px] flex items-center justify-center lg:justify-between px-3 rounded-xl transition-all ${
+                  className={`w-full min-h-[44px] flex items-center justify-center lg:justify-between px-3 rounded-xl transition-all ${
                     isActive
                       ? 'bg-zinc-900 dark:bg-white/[0.1] text-white font-semibold'
                       : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.05] hover:text-zinc-950 dark:hover:text-zinc-100'
@@ -268,14 +337,14 @@ export function AppShell({
       </header>
 
       {/* Ana İçerik Alanı */}
-      <main className="flex-1 md:pl-20 lg:pl-64 pb-20 md:pb-6 min-w-0">
+      <main className="flex-1 md:pl-20 lg:pl-64 pb-20 md:pb-6 min-w-0 relative z-10">
         {children}
       </main>
 
-      {/* Mobil Alt Gezinme Çubuğu (h-16) */}
+      {/* Mobil Alt Gezinme Çubuğu (h-16, 6 sekme: Ana Sayfa, Reels, Keşfet, Oluştur, Mesajlar, Profil) */}
       <nav
         aria-label="Alt gezinme çubuğu"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-16 border-t border-zinc-200 dark:border-white/[0.08] bg-white/90 dark:bg-zinc-950/90 backdrop-blur-xl grid grid-cols-5 items-center"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-16 border-t border-zinc-200 dark:border-white/[0.08] bg-white/90 dark:bg-zinc-950/90 backdrop-blur-xl grid grid-cols-6 items-center"
       >
         <button
           type="button"
@@ -285,8 +354,20 @@ export function AppShell({
             activeTab === 'feed' ? 'text-rose-500' : 'text-zinc-500 dark:text-zinc-400'
           }`}
         >
-          <Home className="w-[22px] h-[22px]" />
-          <span className="text-[10px] font-medium tracking-tight">Ana Sayfa</span>
+          <Home className="w-[20px] h-[20px]" />
+          <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">Ana</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectTab('reels')}
+          aria-label="Reels"
+          className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 ${
+            activeTab === 'reels' ? 'text-rose-500' : 'text-zinc-500 dark:text-zinc-400'
+          }`}
+        >
+          <Film className="w-[20px] h-[20px]" />
+          <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">Reels</span>
         </button>
 
         <button
@@ -297,8 +378,8 @@ export function AppShell({
             activeTab === 'explore' ? 'text-rose-500' : 'text-zinc-500 dark:text-zinc-400'
           }`}
         >
-          <Compass className="w-[22px] h-[22px]" />
-          <span className="text-[10px] font-medium tracking-tight">Keşfet</span>
+          <Compass className="w-[20px] h-[20px]" />
+          <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">Keşfet</span>
         </button>
 
         <button
@@ -307,8 +388,8 @@ export function AppShell({
           aria-label="Oluştur"
           className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-zinc-900 dark:text-zinc-100"
         >
-          <PlusSquare className="w-[24px] h-[24px] text-rose-500" />
-          <span className="text-[10px] font-medium tracking-tight">Oluştur</span>
+          <PlusSquare className="w-[22px] h-[22px] text-rose-500" />
+          <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">Paylaş</span>
         </button>
 
         <button
@@ -320,14 +401,14 @@ export function AppShell({
           }`}
         >
           <div className="relative">
-            <MessageCircle className="w-[22px] h-[22px]" />
+            <MessageCircle className="w-[20px] h-[20px]" />
             {unreadMessages > 0 && (
               <span className="absolute -top-1 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white font-mono text-[10px] font-bold flex items-center justify-center">
                 {unreadMessages > 9 ? '9+' : unreadMessages}
               </span>
             )}
           </div>
-          <span className="text-[10px] font-medium tracking-tight">Mesajlar</span>
+          <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">Mesaj</span>
         </button>
 
         <button
@@ -339,7 +420,7 @@ export function AppShell({
           }`}
         >
           <Avatar src={profile?.avatar_url} username={profile?.username} size="xs" />
-          <span className="text-[10px] font-medium tracking-tight">Profil</span>
+          <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">Profil</span>
         </button>
       </nav>
     </div>

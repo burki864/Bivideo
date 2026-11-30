@@ -7,6 +7,7 @@ interface AvatarProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   hasStory?: boolean;
   storyViewed?: boolean;
+  isCloseFriendsStory?: boolean;
   isOnline?: boolean;
   className?: string;
 }
@@ -31,16 +32,17 @@ const RING_PAD_MAP = {
 
 export function Avatar({
   src,
-  username = 'k',
+  username = 'b',
   size = 'md',
   hasStory = false,
   storyViewed = false,
+  isCloseFriendsStory = false,
   isOnline = false,
   className = '',
 }: AvatarProps) {
   const [imgError, setImgError] = useState(false);
   const safeSrc = sanitizeMediaUrl(src);
-  const initial = (username?.trim()?.[0] || 'K').toUpperCase();
+  const initial = (username?.trim()?.[0] || 'B').toUpperCase();
 
   const inner = (
     <div
@@ -62,16 +64,16 @@ export function Avatar({
     </div>
   );
 
+  const ringClass = storyViewed
+    ? 'bg-zinc-300 dark:bg-zinc-700'
+    : isCloseFriendsStory
+    ? 'bg-gradient-to-tr from-emerald-400 via-emerald-500 to-green-600'
+    : 'bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600';
+
   return (
     <div className={`relative inline-flex shrink-0 ${className}`}>
       {hasStory ? (
-        <div
-          className={`rounded-full ${RING_PAD_MAP[size]} ${
-            storyViewed
-              ? 'bg-zinc-300 dark:bg-zinc-700'
-              : 'bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600'
-          }`}
-        >
+        <div className={`rounded-full ${RING_PAD_MAP[size]} ${ringClass}`}>
           {inner}
         </div>
       ) : (

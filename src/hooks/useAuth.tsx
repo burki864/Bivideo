@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import type { Profile, ThemeMode } from '../types/database';
+import type { Profile, ThemeMode, WeatherEffect } from '../types/database';
 
 interface AuthContextValue {
   session: Session | null;
@@ -9,14 +9,21 @@ interface AuthContextValue {
   profile: Profile | null;
   loading: boolean;
   theme: ThemeMode;
+  weatherEffect: WeatherEffect;
+  notificationsEnabled: boolean;
   setTheme: (theme: ThemeMode) => Promise<void>;
+  setWeatherEffect: (effect: WeatherEffect) => Promise<void>;
+  setNotificationsEnabled: (enabled: boolean) => Promise<boolean>;
+  triggerBrowserNotification: (title: string, body: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const THEME_STORAGE_KEY = 'kare_theme_preference';
+const THEME_STORAGE_KEY = 'bivideo_theme_preference';
+const WEATHER_STORAGE_KEY = 'bivideo_weather_effect';
+const NOTIF_STORAGE_KEY = 'bivideo_notifications_enabled';
 
 function applyThemeToDom(theme: ThemeMode) {
   const root = document.documentElement;
@@ -36,6 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     try {
       const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -46,9 +54,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return 'dark';
   });
 
+  const [weatherEffect, setWeatherEffectState] = useState<WeatherEffect>(() => {
+    try {
+      const saved = window.localStorage.getItem(WEATHER_STORAGE_KEY);
+      if (saved === 'snow' || saved === 'rain' || saved === 'aurora' || saved === 'none') {
+        return saved;
+      }
+    } catch {
+      // Ignore
+    }
+    return 'none';
+  });
+
+  const [notificationsEnabled, setNotificationsEnabledState] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(NOTIF_STORAGE_KEY);
+      if (saved === 'false') return false;
+      if (saved === 'true') return true;
+    } catch {
+      // Ignore
+    }
+    return true;
+  });
+
   useEffect(() => {
     applyThemeToDom(theme);
   }, [theme]);
+
+  // Service Worker kaydı (Web & APK bildirim altyapısı)
+  useEffect(() => {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  }, []);
 
   const fetchProfile = useCallback(async (userId: string) => {
     if (!supabase) return null;
@@ -58,14 +96,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .eq('id', userId)
       .maybeSingle();
 
-    if (error) {
-      return null;
-    }
+    if (error) return null;
     if (data) {
       const typed = data as Profile;
       setProfile(typed);
       if (typed.theme_preference === 'light' || typed.theme_preference === 'dark') {
         setThemeState(typed.theme_preference);
+      }
+      if (
+        typed.weather_effect === 'none' ||
+        typed.weather_effect === 'snow' ||
+        typed.weather_effect === 'rain' ||
+        typed.weather_effect === 'aurora'
+      ) {
+        setWeatherEffectState(typed.weather_effect);
+      }
+      if (typeof typed.notifications_enabled === 'boolean') {
+        setNotificationsEnabledState(typed.notifications_enabled);
       }
       return typed;
     }
@@ -123,14 +170,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [fetchProfile]);
 
-  // Real-time online presence updates in profiles table
   useEffect(() => {
     if (!supabase || !session?.user?.id) return;
+    const client = supabase;
     const userId = session.user.id;
 
     const setOnlineStatus = async (isOnline: boolean) => {
-      if (!supabase) return;
-      await supabase
+      await client
         .from('profiles')
         .update({
           is_online: isOnline,
@@ -166,10 +212,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [session?.user?.id]);
 
-  // Subscribe to own profile real-time updates (followers_count, following_count, etc.)
   useEffect(() => {
     if (!supabase || !session?.user?.id) return;
-    const channel = supabase
+    const client = supabase;
+    const channel = client
       .channel(`own-profile-${session.user.id}`)
       .on(
         'postgres_changes',
@@ -186,7 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .subscribe();
 
     return () => {
-      supabase?.removeChannel(channel);
+      client.removeChannel(channel);
     };
   }, [session?.user?.id]);
 
@@ -202,6 +248,80 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [session?.user?.id]
+  );
+
+  const setWeatherEffect = useCallback(
+    async (nextEffect: WeatherEffect) => {
+      setWeatherEffectState(nextEffect);
+      try {
+        window.localStorage.setItem(WEATHER_STORAGE_KEY, nextEffect);
+      } catch {
+        // Ignore
+      }
+      if (supabase && session?.user?.id) {
+        await supabase
+          .from('profiles')
+          .update({ weather_effect: nextEffect })
+          .eq('id', session.user.id);
+      }
+    },
+    [session?.user?.id]
+  );
+
+  const setNotificationsEnabled = useCallback(
+    async (enabled: boolean): Promise<boolean> => {
+      let granted = !enabled;
+      if (enabled && 'Notification' in window) {
+        if (Notification.permission === 'granted') {
+          granted = true;
+        } else if (Notification.permission !== 'denied') {
+          const perm = await Notification.requestPermission();
+          granted = perm === 'granted';
+        }
+      } else if (enabled) {
+        granted = true;
+      }
+
+      const finalValue = enabled ? granted || Notification.permission !== 'denied' : false;
+      setNotificationsEnabledState(finalValue);
+      try {
+        window.localStorage.setItem(NOTIF_STORAGE_KEY, String(finalValue));
+      } catch {
+        // Ignore
+      }
+      if (supabase && session?.user?.id) {
+        await supabase
+          .from('profiles')
+          .update({ notifications_enabled: finalValue })
+          .eq('id', session.user.id);
+      }
+      return finalValue;
+    },
+    [session?.user?.id]
+  );
+
+  const triggerBrowserNotification = useCallback(
+    async (title: string, body: string) => {
+      if (!notificationsEnabled || !('Notification' in window)) return;
+      if (Notification.permission !== 'granted') return;
+
+      try {
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.ready;
+          if (reg && 'showNotification' in reg) {
+            await reg.showNotification(title, {
+              body,
+              tag: `bivideo-${Date.now()}`,
+            });
+            return;
+          }
+        }
+        new Notification(title, { body });
+      } catch {
+        // Ignore browser notification errors in restricted iframes
+      }
+    },
+    [notificationsEnabled]
   );
 
   const signOut = useCallback(async () => {
@@ -225,7 +345,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         loading,
         theme,
+        weatherEffect,
+        notificationsEnabled,
         setTheme,
+        setWeatherEffect,
+        setNotificationsEnabled,
+        triggerBrowserNotification,
         refreshProfile,
         signOut,
       }}

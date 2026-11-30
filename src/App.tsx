@@ -1,10 +1,15 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './hooks/useAuth';
+import { CallProvider } from './hooks/useCallManager';
 import { ToastProvider } from './components/ui/Toast';
+import { WeatherOverlay } from './components/ui/WeatherOverlay';
+import { NotificationPromptBanner } from './components/ui/NotificationPromptBanner';
+import { CallOverlay } from './components/calls/CallOverlay';
 import { AuthView } from './components/auth/AuthView';
 import { AppShell } from './components/layout/AppShell';
 import { FeedView } from './components/feed/FeedView';
+import { ReelsView } from './components/reels/ReelsView';
 import { ExploreView } from './components/explore/ExploreView';
 import { MessagesView } from './components/messages/MessagesView';
 import { NotificationsView } from './components/notifications/NotificationsView';
@@ -58,63 +63,78 @@ function AppContent() {
   };
 
   return (
-    <AppShell
-      activeTab={activeTab}
-      onSelectTab={(tab) => {
-        if (tab === 'profile') {
-          openOwnProfile();
-        } else {
-          setActiveTab(tab);
-        }
-      }}
-      onOpenOwnProfile={openOwnProfile}
-      onOpenUpload={() => openUpload('post')}
-    >
-      <div key={`${activeTab}-${profileUserId || ''}`} className="animate-fade-up">
-        {activeTab === 'feed' && (
-          <FeedView
-            refreshSignal={refreshSignal}
-            onOpenUpload={openUpload}
-            onProfileClick={openProfile}
-            onExploreClick={() => setActiveTab('explore')}
-          />
-        )}
+    <CallProvider>
+      <WeatherOverlay />
 
-        {activeTab === 'explore' && <ExploreView onProfileClick={openProfile} />}
-
-        {activeTab === 'messages' && (
-          <MessagesView
-            initialTargetUserId={messageTargetUserId}
-            onClearInitialTarget={() => setMessageTargetUserId(null)}
-            onProfileClick={openProfile}
-          />
-        )}
-
-        {activeTab === 'notifications' && (
-          <NotificationsView onProfileClick={openProfile} />
-        )}
-
-        {activeTab === 'profile' && (
-          <ProfileView
-            targetUserId={profileUserId || user.id}
-            onOpenSettings={() => setActiveTab('settings')}
-            onStartMessage={handleStartMessage}
-            onSelectProfile={openProfile}
-          />
-        )}
-
-        {activeTab === 'settings' && <SettingsView />}
-      </div>
-
-      <UploadModal
-        open={uploadOpen}
-        initialMode={uploadMode}
-        onClose={() => setUploadOpen(false)}
-        onSuccess={() => {
-          setRefreshSignal((prev) => prev + 1);
+      <AppShell
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          if (tab === 'profile') {
+            openOwnProfile();
+          } else {
+            setActiveTab(tab);
+          }
         }}
-      />
-    </AppShell>
+        onOpenOwnProfile={openOwnProfile}
+        onOpenUpload={() => openUpload('post')}
+      >
+        <NotificationPromptBanner />
+
+        <div key={`${activeTab}-${profileUserId || ''}`} className="animate-fade-up">
+          {activeTab === 'feed' && (
+            <FeedView
+              refreshSignal={refreshSignal}
+              onOpenUpload={openUpload}
+              onProfileClick={openProfile}
+              onExploreClick={() => setActiveTab('explore')}
+            />
+          )}
+
+          {activeTab === 'reels' && (
+            <ReelsView
+              onProfileClick={openProfile}
+              onOpenUpload={() => openUpload('post')}
+            />
+          )}
+
+          {activeTab === 'explore' && <ExploreView onProfileClick={openProfile} />}
+
+          {activeTab === 'messages' && (
+            <MessagesView
+              initialTargetUserId={messageTargetUserId}
+              onClearInitialTarget={() => setMessageTargetUserId(null)}
+              onProfileClick={openProfile}
+            />
+          )}
+
+          {activeTab === 'notifications' && (
+            <NotificationsView onProfileClick={openProfile} />
+          )}
+
+          {activeTab === 'profile' && (
+            <ProfileView
+              targetUserId={profileUserId || user.id}
+              onOpenSettings={() => setActiveTab('settings')}
+              onStartMessage={handleStartMessage}
+              onSelectProfile={openProfile}
+            />
+          )}
+
+          {activeTab === 'settings' && <SettingsView />}
+        </div>
+
+        <UploadModal
+          open={uploadOpen}
+          initialMode={uploadMode}
+          onClose={() => setUploadOpen(false)}
+          onSuccess={() => {
+            setRefreshSignal((prev) => prev + 1);
+          }}
+        />
+      </AppShell>
+
+      <CallOverlay />
+    </CallProvider>
   );
 }
 

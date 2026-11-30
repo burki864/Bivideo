@@ -1,8 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Film, ImagePlus, Loader2, MapPin, UploadCloud, X } from 'lucide-react';
+import {
+  Film,
+  Globe,
+  ImagePlus,
+  Loader2,
+  Lock,
+  MapPin,
+  Star,
+  UploadCloud,
+  Users,
+  X,
+} from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
-import type { AspectRatio, MediaType } from '../../types/database';
+import type { AspectRatio, MediaType, StoryAudienceType } from '../../types/database';
 import { useToast } from '../ui/Toast';
 
 interface UploadModalProps {
@@ -25,11 +36,15 @@ export function UploadModal({
   onClose,
   onSuccess,
 }: UploadModalProps) {
-  const { user, session } = useAuth();
+  const { user, profile, session } = useAuth();
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const isPrivateAccount = Boolean(profile?.is_private);
   const [uploadMode, setUploadMode] = useState<'post' | 'story'>(initialMode);
+  const [storyAudience, setStoryAudience] = useState<StoryAudienceType>(
+    isPrivateAccount ? 'followers' : 'public'
+  );
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<MediaType>('image');
@@ -42,6 +57,12 @@ export function UploadModal({
   useEffect(() => {
     setUploadMode(initialMode);
   }, [initialMode, open]);
+
+  useEffect(() => {
+    if (isPrivateAccount && storyAudience === 'public') {
+      setStoryAudience('followers');
+    }
+  }, [isPrivateAccount, storyAudience]);
 
   useEffect(() => {
     return () => {
@@ -59,6 +80,7 @@ export function UploadModal({
     setLocation('');
     setProgress(0);
     setUploading(false);
+    setStoryAudience(isPrivateAccount ? 'followers' : 'public');
   };
 
   const handleClose = () => {
@@ -145,6 +167,11 @@ export function UploadModal({
     e.preventDefault();
     if (!supabase || !user || !file) return;
 
+    if (uploadMode === 'story' && storyAudience === 'public' && isPrivateAccount) {
+      showToast('Gizli hesaplar herkese açık hikaye paylaşamaz.', 'error');
+      return;
+    }
+
     setUploading(true);
     setProgress(5);
 
@@ -156,14 +183,24 @@ export function UploadModal({
       const publicUrl = await uploadWithProgress(bucket, filePath, file);
 
       if (uploadMode === 'story') {
+        const effectiveAudience: StoryAudienceType =
+          isPrivateAccount && storyAudience === 'public' ? 'followers' : storyAudience;
         const { error: insertErr } = await supabase.from('stories').insert({
           user_id: user.id,
           media_url: publicUrl,
           media_type: mediaType,
+          audience: effectiveAudience,
           caption: caption.trim(),
         });
         if (insertErr) throw insertErr;
-        showToast('Hikayen paylaşıldı!', 'success');
+        showToast(
+          effectiveAudience === 'close_friends'
+            ? 'Hikayen Yakın Arkadaşlar ile paylaşıldı!'
+            : effectiveAudience === 'followers'
+            ? 'Hikayen takip ettiklerin ile paylaşıldı!'
+            : 'Hikayen herkese açık olarak paylaşıldı!',
+          'success'
+        );
       } else {
         const { error: insertErr } = await supabase.from('posts').insert({
           user_id: user.id,
@@ -240,6 +277,70 @@ export function UploadModal({
               24 Saatlik Hikaye
             </button>
           </div>
+
+          {uploadMode === 'story' && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={uploading || isPrivateAccount}
+                  onClick={() => setStoryAudience('public')}
+                  title={
+                    isPrivateAccount
+                      ? 'Gizli hesaplar herkese açık hikaye paylaşamaz'
+                      : 'Herkes görebilir'
+                  }
+                  className={`py-2.5 px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    isPrivateAccount
+                      ? 'opacity-45 cursor-not-allowed border-zinc-200 dark:border-white/10 text-zinc-400'
+                      : storyAudience === 'public'
+                      ? 'border-rose-500 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                      : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                  }`}
+                >
+                  {isPrivateAccount ? <Lock className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
+                  <span className="truncate">Herkes</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => setStoryAudience('followers')}
+                  className={`py-2.5 px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    storyAudience === 'followers'
+                      ? 'border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                      : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Takip Ettiklerin</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => setStoryAudience('close_friends')}
+                  className={`py-2.5 px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    storyAudience === 'close_friends'
+                      ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                      : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                  }`}
+                >
+                  <Star className="w-3.5 h-3.5 shrink-0 fill-current" />
+                  <span className="truncate">Yakın Arkadaşlar</span>
+                </button>
+              </div>
+
+              {isPrivateAccount && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>
+                    Hesabın gizli olduğu için herkese açık hikaye paylaşamazsın.
+                  </span>
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Dosya Seçimi / Önizleme */}
           <input
