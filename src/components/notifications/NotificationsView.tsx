@@ -13,10 +13,12 @@ import {
   X,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { dispatchOneSignalEvent } from '../../lib/onesignal';
 import { useAuth } from '../../hooks/useAuth';
 import type { FollowRequest, NotificationItem, Post } from '../../types/database';
 import { formatRelativeTimeTr, sanitizeMediaUrl } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { PostDetailModal } from '../feed/PostDetailModal';
 import { CommentsDrawer } from '../feed/CommentsDrawer';
 import { useToast } from '../ui/Toast';
@@ -30,7 +32,7 @@ export function NotificationsView({
   onProfileClick,
   onNotificationsRead,
 }: NotificationsViewProps) {
-  const { user, notificationsEnabled, setNotificationsEnabled } = useAuth();
+  const { user, profile, session, notificationsEnabled, setNotificationsEnabled } = useAuth();
   const { showToast } = useToast();
 
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -134,6 +136,12 @@ export function NotificationsView({
     await client.from('follow_requests').delete().eq('id', req.id);
     setFollowRequests((prev) => prev.filter((r) => r.id !== req.id));
     showToast(`@${req.requester?.username || 'kullanici'} artık seni takip ediyor.`, 'success');
+    dispatchOneSignalEvent({
+      accessToken: session?.access_token,
+      targetUserIds: [req.requester_id],
+      title: 'Takip İsteğin Onaylandı',
+      message: `@${profile?.username || 'Kullanıcı'} takip isteğini kabul etti.`,
+    });
     setBusyReqId(null);
   };
 
@@ -290,8 +298,13 @@ export function NotificationsView({
                     size="md"
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold truncate">
-                      @{req.requester?.username || 'kullanici'}
+                    <p className="text-sm font-semibold truncate flex items-center gap-1">
+                      <span className="truncate">@{req.requester?.username || 'kullanici'}</span>
+                      <VerifiedBadge
+                        userId={req.requester_id}
+                        verified={req.requester?.is_verified}
+                        size="xs"
+                      />
                     </p>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
                       Seni takip etmek istiyor · {formatRelativeTimeTr(req.created_at)}
@@ -393,8 +406,13 @@ export function NotificationsView({
 
                   <div className="min-w-0">
                     <p className="text-sm text-zinc-800 dark:text-zinc-200 leading-snug">
-                      <span className="font-semibold text-zinc-950 dark:text-zinc-50">
-                        @{item.actor?.username || 'kullanici'}
+                      <span className="inline-flex items-center gap-1 font-semibold text-zinc-950 dark:text-zinc-50">
+                        <span>@{item.actor?.username || 'kullanici'}</span>
+                        <VerifiedBadge
+                          userId={item.actor_id}
+                          verified={item.actor?.is_verified}
+                          size="xs"
+                        />
                       </span>{' '}
                       {item.type === 'like' && 'gönderini beğendi.'}
                       {item.type === 'comment' && 'gönderine yorum yaptı.'}

@@ -24,6 +24,7 @@ export interface Profile {
   last_seen: string;
   theme_preference: ThemeMode;
   is_private: boolean;
+  is_verified?: boolean;
   notifications_enabled: boolean;
   weather_effect: WeatherEffect;
   followers_count: number;
@@ -129,6 +130,29 @@ export interface MessageAgreement {
   updated_at: string;
 }
 
+export type PvpGameId = 'shooter' | 'horror' | 'zombie' | 'laser' | 'connect4';
+export type PvpTeamSide = 'A' | 'B' | 'coop';
+
+export interface PvpParticipant {
+  userId: string;
+  username: string;
+  avatarUrl?: string | null;
+  team: PvpTeamSide;
+}
+
+export interface PvpInviteData {
+  id: string;
+  gameId: PvpGameId;
+  gameTitle: string;
+  modeLabel: string;
+  roomType: 'dm' | 'group';
+  roomId: string;
+  creatorId: string;
+  creatorUsername: string;
+  participants: PvpParticipant[];
+  createdAt: string;
+}
+
 export interface Message {
   id: string;
   conversation_id: string;
@@ -139,6 +163,7 @@ export interface Message {
   media_type?: MediaType | null;
   shared_post_id?: string | null;
   shared_post?: Post | null;
+  pvp_data?: PvpInviteData | null;
   is_read: boolean;
   read_at: string | null;
   created_at: string;
@@ -177,6 +202,7 @@ export interface GroupMessage {
   media_type?: MediaType | null;
   shared_post_id?: string | null;
   shared_post?: Post | null;
+  pvp_data?: PvpInviteData | null;
   created_at: string;
   sender?: Profile;
   reactions?: MessageReaction[];

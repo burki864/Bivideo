@@ -15,10 +15,12 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { dispatchOneSignalEvent } from '../../lib/onesignal';
 import { useAuth } from '../../hooks/useAuth';
 import type { Post, Profile } from '../../types/database';
 import { formatCountTr, sanitizeMediaUrl } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { ProfileSkeleton } from '../ui/Skeletons';
 import { PostDetailModal } from '../feed/PostDetailModal';
 import { CommentsDrawer } from '../feed/CommentsDrawer';
@@ -38,7 +40,7 @@ export function ProfileView({
   onStartMessage,
   onSelectProfile,
 }: ProfileViewProps) {
-  const { user, profile: ownProfile } = useAuth();
+  const { user, profile: ownProfile, session } = useAuth();
   const { showToast } = useToast();
 
   const isOwnProfile = user?.id === targetUserId;
@@ -214,6 +216,12 @@ export function ProfileView({
         } else {
           setHasPendingRequest(true);
           showToast('Takip isteği gönderildi.', 'success');
+          dispatchOneSignalEvent({
+            accessToken: session?.access_token,
+            targetUserIds: [profileData.id],
+            title: 'Yeni Takip İsteği',
+            message: `@${ownProfile?.username || 'Bir kullanıcı'} seni takip etmek istiyor.`,
+          });
         }
       }
       setFollowBusy(false);
@@ -237,6 +245,13 @@ export function ProfileView({
       setIsFollowing(false);
       setProfileData({ ...profileData, followers_count: prevFollowers });
       showToast('Takip edilemedi.', 'error');
+    } else {
+      dispatchOneSignalEvent({
+        accessToken: session?.access_token,
+        targetUserIds: [profileData.id],
+        title: 'Yeni Takipçi',
+        message: `@${ownProfile?.username || 'Bir kullanıcı'} seni takip etmeye başladı.`,
+      });
     }
 
     setFollowBusy(false);
@@ -305,6 +320,11 @@ export function ProfileView({
                 <h1 className="font-display text-2xl font-bold tracking-tight">
                   @{profileData.username}
                 </h1>
+                <VerifiedBadge
+                  userId={profileData.id}
+                  verified={profileData.is_verified}
+                  size="md"
+                />
                 {profileData.is_private && (
                   <span
                     title="Gizli Hesap"

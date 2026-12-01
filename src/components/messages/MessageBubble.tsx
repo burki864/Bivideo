@@ -2,27 +2,62 @@ import { useState } from 'react';
 import {
   Check,
   CheckCheck,
+  Gamepad2,
   MoreVertical,
+  Play,
   Scale,
+  Swords,
   ThumbsUp,
 } from 'lucide-react';
-import type { MessageAgreement, MessageReaction, MediaType } from '../../types/database';
+import type {
+  MessageAgreement,
+  MessageReaction,
+  MediaType,
+  PvpInviteData,
+} from '../../types/database';
 import { formatMessageTimeTr, sanitizeMediaUrl } from '../../utils/formatters';
 import { RichMessageText } from '../ui/RichMessageText';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
+import { getPvpGameMeta } from '../games/pvpCatalog';
 
 const QUICK_EMOJIS = ['❤️', '😂', '🔥', '👏', '😮', '💯'];
 const SCORE_PRESETS = [25, 50, 75, 100];
 
+const PVP_PREFIX = '[BIVIDEO_PVP]:';
+
+function extractPvpInvite(
+  pvpData: PvpInviteData | null | undefined,
+  content: string
+): { invite: PvpInviteData | null; cleanText: string } {
+  if (pvpData && pvpData.id && pvpData.gameId) {
+    return { invite: pvpData, cleanText: content };
+  }
+  if (content.startsWith(PVP_PREFIX)) {
+    try {
+      const parsed = JSON.parse(content.slice(PVP_PREFIX.length)) as PvpInviteData;
+      if (parsed && parsed.id && parsed.gameId) {
+        return { invite: parsed, cleanText: '' };
+      }
+    } catch {
+      // Ignore malformed payload
+    }
+  }
+  return { invite: null, cleanText: content };
+}
+
 interface MessageBubbleProps {
   id: string;
   isMine: boolean;
+  senderId?: string;
   senderUsername?: string;
   senderAvatarUrl?: string | null;
+  senderIsVerified?: boolean;
   showSenderHeader?: boolean;
   content: string;
   mediaUrl?: string | null;
   mediaType?: MediaType | null;
+  pvpData?: PvpInviteData | null;
   createdAt: string;
   isRead?: boolean;
   showReadReceipt?: boolean;
@@ -32,16 +67,20 @@ interface MessageBubbleProps {
   onToggleEmoji: (emoji: string) => void;
   onToggleAgree: () => void;
   onSetJustificationScore: (score: number) => void;
+  onJoinPvp?: (invite: PvpInviteData) => void;
 }
 
 export function MessageBubble({
   isMine,
+  senderId,
   senderUsername,
   senderAvatarUrl,
+  senderIsVerified,
   showSenderHeader = false,
   content,
   mediaUrl,
   mediaType,
+  pvpData,
   createdAt,
   isRead = false,
   showReadReceipt = false,
@@ -51,10 +90,12 @@ export function MessageBubble({
   onToggleEmoji,
   onToggleAgree,
   onSetJustificationScore,
+  onJoinPvp,
 }: MessageBubbleProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const safeMedia = sanitizeMediaUrl(mediaUrl);
+  const { invite: parsedPvp, cleanText } = extractPvpInvite(pvpData, content);
 
   // Emoji gruplama
   const emojiCounts = new Map<string, { count: number; mine: boolean }>();
@@ -88,6 +129,7 @@ export function MessageBubble({
           <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
             @{senderUsername}
           </span>
+          <VerifiedBadge userId={senderId} verified={senderIsVerified} size="xs" />
         </div>
       )}
 
@@ -124,9 +166,52 @@ export function MessageBubble({
             </div>
           )}
 
-          {content && (
+          {parsedPvp && (
+            <div
+              className={`rounded-xl p-3 space-y-2.5 border min-w-[230px] max-w-[290px] ${
+                isMine
+                  ? 'bg-black/25 border-white/20 text-white'
+                  : 'bg-zinc-950 border-white/10 text-white'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-rose-400">
+                  <Swords className="w-3.5 h-3.5" />
+                  {getPvpGameMeta(parsedPvp.gameId).badge}
+                </span>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/10 text-zinc-200">
+                  {parsedPvp.modeLabel}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-600/25 text-rose-400 flex items-center justify-center shrink-0">
+                  <Gamepad2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-display font-bold text-sm truncate">
+                    {parsedPvp.gameTitle}
+                  </p>
+                  <p className="text-[11px] text-zinc-300 truncate">
+                    {parsedPvp.participants.length} oyuncu · @{parsedPvp.creatorUsername} daveti
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onJoinPvp?.(parsedPvp)}
+                className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Play className="w-3.5 h-3.5 fill-white" />
+                <span>Oyuna Katıl</span>
+              </button>
+            </div>
+          )}
+
+          {cleanText && (
             <div>
-              <RichMessageText text={content} isMine={isMine} />
+              <RichMessageText text={cleanText} isMine={isMine} />
             </div>
           )}
 

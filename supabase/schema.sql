@@ -21,6 +21,7 @@ create table if not exists public.profiles (
   last_seen timestamptz not null default now(),
   theme_preference text not null default 'dark' check (theme_preference in ('dark', 'light')),
   is_private boolean not null default false,
+  is_verified boolean not null default false,
   notifications_enabled boolean not null default true,
   weather_effect text not null default 'none' check (weather_effect in ('none', 'snow', 'rain', 'aurora')),
   followers_count integer not null default 0,
@@ -32,8 +33,16 @@ create table if not exists public.profiles (
 );
 
 alter table public.profiles add column if not exists is_private boolean not null default false;
+alter table public.profiles add column if not exists is_verified boolean not null default false;
 alter table public.profiles add column if not exists notifications_enabled boolean not null default true;
 alter table public.profiles add column if not exists weather_effect text not null default 'none';
+
+-- Uygulama Genel Ayarları (APK İndirme Linki vb. yalnızca sunucu/admin tarafından yazılır)
+create table if not exists public.app_settings (
+  key text primary key,
+  value text not null default '',
+  updated_at timestamptz not null default now()
+);
 
 create unique index if not exists idx_profiles_username_lower
   on public.profiles (lower(username));
@@ -191,6 +200,7 @@ create table if not exists public.messages (
   media_url text,
   media_type text check (media_type in ('image', 'video')),
   shared_post_id uuid references public.posts(id) on delete set null,
+  pvp_data jsonb,
   is_read boolean not null default false,
   read_at timestamptz,
   created_at timestamptz not null default now()
@@ -199,6 +209,7 @@ create table if not exists public.messages (
 alter table public.messages add column if not exists media_url text;
 alter table public.messages add column if not exists media_type text;
 alter table public.messages add column if not exists shared_post_id uuid references public.posts(id) on delete set null;
+alter table public.messages add column if not exists pvp_data jsonb;
 alter table public.messages drop constraint if exists messages_content_check;
 
 create index if not exists idx_messages_conversation_created
@@ -238,8 +249,11 @@ create table if not exists public.group_messages (
   media_url text,
   media_type text check (media_type in ('image', 'video')),
   shared_post_id uuid references public.posts(id) on delete set null,
+  pvp_data jsonb,
   created_at timestamptz not null default now()
 );
+
+alter table public.group_messages add column if not exists pvp_data jsonb;
 
 create index if not exists idx_group_messages_group_created
   on public.group_messages(group_id, created_at asc);
@@ -408,6 +422,26 @@ drop trigger if exists trg_profiles_updated_at on public.profiles;
 create trigger trg_profiles_updated_at
   before update on public.profiles
   for each row execute function public.touch_updated_at();
+
+-- Mavi Tik (is_verified) yalnızca yönetici sunucusu (service_role) tarafından değiştirilebilir
+create or replace function public.protect_profile_verified_column()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.is_verified is distinct from old.is_verified then
+    if current_setting('request.jwt.claim.role', true) not in ('service_role', 'supabase_admin') then
+      new.is_verified := old.is_verified;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_profile_verified on public.profiles;
+create trigger trg_protect_profile_verified
+  before update on public.profiles
+  for each row execute function public.protect_profile_verified_column();
 
 -- Gönderi sayısı güncelleme
 create or replace function public.handle_post_count_change()
@@ -592,6 +626,7 @@ create trigger trg_group_messages_touch
 -- ----------------------------------------------------------------------------
 
 alter table public.profiles enable row level security;
+alter table public.app_settings enable row level security;
 alter table public.close_friends enable row level security;
 alter table public.posts enable row level security;
 alter table public.likes enable row level security;
@@ -610,6 +645,11 @@ alter table public.group_messages enable row level security;
 alter table public.message_reactions enable row level security;
 alter table public.message_agreements enable row level security;
 alter table public.notifications enable row level security;
+
+-- App Settings (Herkes okuyabilir, yalnızca sunucu yazabilir)
+drop policy if exists "Uygulama ayarları okunabilir" on public.app_settings;
+create policy "Uygulama ayarları okunabilir"
+  on public.app_settings for select using (true);
 
 -- Profiles
 drop policy if exists "Profiller herkese açık okunabilir" on public.profiles;

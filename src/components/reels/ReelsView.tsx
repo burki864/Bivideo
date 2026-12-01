@@ -17,6 +17,7 @@ import { useAuth } from '../../hooks/useAuth';
 import type { Post } from '../../types/database';
 import { formatCountTr, formatRelativeTimeTr, sanitizeMediaUrl } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { CommentsDrawer } from '../feed/CommentsDrawer';
 import { ShareToDmModal } from '../feed/ShareToDmModal';
 import { useToast } from '../ui/Toast';
@@ -366,8 +367,13 @@ function ReelSlide({
         >
           <Avatar src={reel.profiles?.avatar_url} username={reel.profiles?.username} size="sm" />
           <div>
-            <p className="text-sm font-semibold group-hover:underline">
-              @{reel.profiles?.username || 'kullanici'}
+            <p className="text-sm font-semibold group-hover:underline flex items-center gap-1.5">
+              <span>@{reel.profiles?.username || 'kullanici'}</span>
+              <VerifiedBadge
+                userId={reel.user_id}
+                verified={reel.profiles?.is_verified}
+                size="sm"
+              />
             </p>
             <p className="text-[11px] text-white/70">
               {formatRelativeTimeTr(reel.created_at)}

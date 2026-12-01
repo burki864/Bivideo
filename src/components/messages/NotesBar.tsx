@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth';
 import type { AudienceType, NoteItem } from '../../types/database';
 import { formatRelativeTimeTr } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { useToast } from '../ui/Toast';
 
 interface NotesBarProps {
@@ -293,8 +294,13 @@ export function NotesBar({ onStartDmWithNote }: NotesBarProps) {
                   size="sm"
                 />
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold truncate">
-                    @{selectedNote.profiles?.username}
+                  <p className="text-sm font-semibold truncate flex items-center gap-1">
+                    <span className="truncate">@{selectedNote.profiles?.username}</span>
+                    <VerifiedBadge
+                      userId={selectedNote.profiles?.id}
+                      verified={selectedNote.profiles?.is_verified}
+                      size="sm"
+                    />
                   </p>
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                     {formatRelativeTimeTr(selectedNote.created_at)}

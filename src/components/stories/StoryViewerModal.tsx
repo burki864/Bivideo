@@ -15,6 +15,7 @@ import { useAuth } from '../../hooks/useAuth';
 import type { Profile, StoryGroup } from '../../types/database';
 import { formatRelativeTimeTr, sanitizeMediaUrl } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { useToast } from '../ui/Toast';
 
 interface StoryViewerModalProps {
@@ -248,10 +249,15 @@ export function StoryViewerModal({
           <div className="flex items-center gap-2.5 min-w-0">
             <Avatar src={group.user.avatar_url} username={group.user.username} size="sm" />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <p className="text-sm font-semibold text-white truncate">
                   @{group.user.username}
                 </p>
+                <VerifiedBadge
+                  userId={group.user.id}
+                  verified={group.user.is_verified}
+                  size="xs"
+                />
                 {story.audience === 'close_friends' && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-300">
                     <Star className="w-3 h-3 fill-emerald-400 text-emerald-400" />

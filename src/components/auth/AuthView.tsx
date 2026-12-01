@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Database,
+  Download,
   Eye,
   EyeOff,
   Film,
@@ -15,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { useAppConfig } from '../../hooks/useAppConfig';
 import { normalizeUsername, useUsernameCheck } from '../../hooks/useUsernameCheck';
 import { translateAuthErrorTr } from '../../utils/formatters';
 import { SupabaseSetupModal } from '../setup/SupabaseSetupModal';
@@ -25,6 +27,7 @@ function formatDummyEmail(username: string): string {
 }
 
 export function AuthView() {
+  const { apkDownloadUrl } = useAppConfig();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [usernameInput, setUsernameInput] = useState('');
   const [password, setPassword] = useState('');
@@ -414,6 +417,18 @@ export function AuthView() {
                 <span>Benzersiz kullanıcı adı veritabanı düzeyinde korunur</span>
               </div>
             </div>
+
+            {apkDownloadUrl && (
+              <a
+                href={apkDownloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-3 px-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                <span>Bivideo Android APK İndir</span>
+              </a>
+            )}
           </div>
         </motion.div>
       </div>

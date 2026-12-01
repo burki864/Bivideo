@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { dispatchOneSignalEvent } from '../lib/onesignal';
 import { useAuth } from './useAuth';
 import type { CallSignalPayload } from '../types/database';
 import { useToast } from '../components/ui/Toast';
@@ -60,7 +61,7 @@ const ICE_SERVERS: RTCConfiguration = {
 };
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
-  const { user, profile, triggerBrowserNotification } = useAuth();
+  const { user, profile, session, triggerBrowserNotification } = useAuth();
   const { showToast } = useToast();
 
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
@@ -375,8 +376,18 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         participantIds: targetUserIds,
         type: 'ring',
       });
+
+      dispatchOneSignalEvent({
+        accessToken: session?.access_token,
+        targetUserIds,
+        title: mode === 'video' ? '📹 Gelen Görüntülü Arama' : '📞 Gelen Sesli Arama',
+        message:
+          roomType === 'group'
+            ? `@${profile.username} seni "${roomName}" grup aramasına davet ediyor`
+            : `@${profile.username} seni arıyor`,
+      });
     },
-    [user, profile, acquireMedia, sendSignal, showToast]
+    [user, profile, session?.access_token, acquireMedia, sendSignal, showToast]
   );
 
   const acceptIncomingCall = useCallback(async () => {

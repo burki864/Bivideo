@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth';
 import type { CommentItem } from '../../types/database';
 import { formatRelativeTimeTr } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { useToast } from '../ui/Toast';
 
 interface CommentsDrawerProps {
@@ -279,9 +280,14 @@ function CommentRow({
           <button
             type="button"
             onClick={() => onProfileClick?.(comment.user_id)}
-            className="font-semibold text-zinc-900 dark:text-zinc-100 hover:underline mr-1.5"
+            className="inline-flex items-center gap-1 font-semibold text-zinc-900 dark:text-zinc-100 hover:underline mr-1.5"
           >
-            @{comment.profiles?.username || 'kullanici'}
+            <span>@{comment.profiles?.username || 'kullanici'}</span>
+            <VerifiedBadge
+              userId={comment.user_id}
+              verified={comment.profiles?.is_verified}
+              size="xs"
+            />
           </button>
           <span className="text-zinc-700 dark:text-zinc-300">{comment.content}</span>
         </div>

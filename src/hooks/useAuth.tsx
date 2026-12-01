@@ -1,6 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  initOneSignalClient,
+  loginOneSignalUser,
+  logoutOneSignalUser,
+  requestOneSignalPermission,
+} from '../lib/onesignal';
 import type { Profile, ThemeMode, WeatherEffect } from '../types/database';
 
 interface AuthContextValue {
@@ -81,11 +87,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     applyThemeToDom(theme);
   }, [theme]);
 
-  // Service Worker kaydı (Web & APK bildirim altyapısı)
+  // Service Worker ve OneSignal Web SDK kaydı
   useEffect(() => {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
+    initOneSignalClient();
   }, []);
 
   const fetchProfile = useCallback(async (userId: string) => {
@@ -143,6 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!mounted) return;
         setSession(currentSession);
         if (currentSession?.user) {
+          loginOneSignalUser(currentSession.user.id);
           await fetchProfile(currentSession.user.id);
         }
       } finally {
@@ -158,8 +166,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!mounted) return;
       setSession(nextSession);
       if (nextSession?.user) {
+        loginOneSignalUser(nextSession.user.id);
         fetchProfile(nextSession.user.id);
       } else {
+        logoutOneSignalUser();
         setProfile(null);
       }
     });
@@ -272,6 +282,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (enabled: boolean): Promise<boolean> => {
       let granted = !enabled;
       if (enabled && 'Notification' in window) {
+        requestOneSignalPermission();
         if (Notification.permission === 'granted') {
           granted = true;
         } else if (Notification.permission !== 'denied') {

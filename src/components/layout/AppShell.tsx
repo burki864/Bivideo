@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
   Compass,
+  Download,
   Film,
   Home,
   MessageCircle,
@@ -13,8 +14,10 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
+import { useAppConfig } from '../../hooks/useAppConfig';
 import type { AppTab, Message, NotificationItem } from '../../types/database';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 
 interface AppShellProps {
   activeTab: AppTab;
@@ -32,6 +35,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const { user, profile, theme, setTheme, triggerBrowserNotification } = useAuth();
+  const { apkDownloadUrl } = useAppConfig();
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
 
@@ -266,6 +270,21 @@ export function AppShell({
         </div>
 
         <div className="space-y-2 pt-4 border-t border-zinc-200 dark:border-white/[0.08]">
+          {apkDownloadUrl && (
+            <a
+              href={apkDownloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full min-h-[42px] flex items-center justify-center lg:justify-start gap-3 px-3 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-600 dark:text-emerald-400 font-medium transition-colors"
+              title="Android APK İndir"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span className="hidden lg:inline text-xs font-semibold whitespace-nowrap">
+                APK İndir
+              </span>
+            </a>
+          )}
+
           <button
             type="button"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -286,8 +305,9 @@ export function AppShell({
             >
               <Avatar src={profile.avatar_url} username={profile.username} size="sm" />
               <div className="hidden lg:block min-w-0">
-                <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                  @{profile.username}
+                <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate flex items-center gap-1">
+                  <span className="truncate">@{profile.username}</span>
+                  <VerifiedBadge userId={profile.id} verified={profile.is_verified} size="xs" />
                 </p>
                 {profile.full_name && (
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
@@ -311,6 +331,18 @@ export function AppShell({
         </button>
 
         <div className="flex items-center gap-1">
+          {apkDownloadUrl && (
+            <a
+              href={apkDownloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold mr-1"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>APK</span>
+            </a>
+          )}
+
           <button
             type="button"
             onClick={() => onSelectTab('notifications')}

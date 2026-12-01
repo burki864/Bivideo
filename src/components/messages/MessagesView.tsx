@@ -9,12 +9,14 @@ import {
   Phone,
   Search,
   Send,
+  Swords,
   Users,
   Video,
   X,
 } from 'lucide-react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabase';
+import { dispatchOneSignalEvent } from '../../lib/onesignal';
 import { useAuth } from '../../hooks/useAuth';
 import { useCallManager } from '../../hooks/useCallManager';
 import type {
@@ -27,14 +29,18 @@ import type {
   MessageAgreement,
   MessageReaction,
   Profile,
+  PvpInviteData,
 } from '../../types/database';
 import { formatRelativeTimeTr } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { useToast } from '../ui/Toast';
 import { NotesBar } from './NotesBar';
 import { MessageBubble } from './MessageBubble';
 import { CreateGroupModal } from './CreateGroupModal';
 import { GroupInfoModal } from './GroupInfoModal';
+import { PvpInviteModal } from '../games/PvpInviteModal';
+import { PvpGameModal } from '../games/PvpGameModal';
 
 interface MessagesViewProps {
   initialTargetUserId?: string | null;
@@ -51,7 +57,7 @@ export function MessagesView({
   onClearInitialTarget,
   onProfileClick,
 }: MessagesViewProps) {
-  const { user, profile } = useAuth();
+  const { user, profile, session } = useAuth();
   const { showToast } = useToast();
   const { startCall } = useCallManager();
 
@@ -89,6 +95,8 @@ export function MessagesView({
   // Modallar
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
+  const [pvpInviteOpen, setPvpInviteOpen] = useState(false);
+  const [activePvpGame, setActivePvpGame] = useState<PvpInviteData | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
@@ -657,6 +665,15 @@ export function MessagesView({
         );
         scrollToBottom();
         loadConversationsAndGroups();
+
+        dispatchOneSignalEvent({
+          accessToken: session?.access_token,
+          targetUserIds: [activeConvo.other_user.id],
+          title: `@${profile?.username || 'Birisi'} sana mesaj gönderdi`,
+          message:
+            trimmed ||
+            (mediaType === 'video' ? '🎥 Yeni bir video gönderdi' : '📷 Yeni bir fotoğraf gönderdi'),
+        });
       }
     } else if (activeRoom.type === 'group' && activeGroup) {
       const { data, error } = await client
@@ -681,6 +698,18 @@ export function MessagesView({
         );
         scrollToBottom();
         loadConversationsAndGroups();
+
+        const recipientIds = groupMembers
+          .map((m) => m.user_id)
+          .filter((id) => id !== user.id);
+        dispatchOneSignalEvent({
+          accessToken: session?.access_token,
+          targetUserIds: recipientIds,
+          title: `${activeGroup.name} · @${profile?.username || 'üye'}`,
+          message:
+            trimmed ||
+            (mediaType === 'video' ? '🎥 Gruba video gönderdi' : '📷 Gruba fotoğraf gönderdi'),
+        });
       }
     }
 
@@ -843,6 +872,107 @@ export function MessagesView({
     }
   };
 
+  // PvP Oyun Daveti Gönder (DM veya Grup)
+  const handleSendPvpInvite = async (invite: PvpInviteData) => {
+    if (!supabase || !user || !activeRoom) return;
+    const client = supabase;
+    const readableText = `⚔️ ${invite.gameTitle} · ${invite.modeLabel} PvP Daveti`;
+    const encodedFallback = `[BIVIDEO_PVP]:${JSON.stringify(invite)}`;
+
+    if (activeRoom.type === 'dm' && activeConvo?.other_user) {
+      let result = await client
+        .from('messages')
+        .insert({
+          conversation_id: activeConvo.id,
+          sender_id: user.id,
+          receiver_id: activeConvo.other_user.id,
+          content: readableText,
+          pvp_data: invite,
+        })
+        .select('*')
+        .single();
+
+      if (result.error) {
+        result = await client
+          .from('messages')
+          .insert({
+            conversation_id: activeConvo.id,
+            sender_id: user.id,
+            receiver_id: activeConvo.other_user.id,
+            content: encodedFallback,
+          })
+          .select('*')
+          .single();
+      }
+
+      if (result.error || !result.data) {
+        showToast('PvP daveti gönderilemedi.', 'error');
+        return;
+      }
+
+      const savedMsg = { ...(result.data as Message), pvp_data: invite };
+      setDmMessages((prev) =>
+        prev.some((m) => m.id === savedMsg.id) ? prev : [...prev, savedMsg]
+      );
+      scrollToBottom();
+      loadConversationsAndGroups();
+      showToast(`${invite.gameTitle} PvP daveti gönderildi!`, 'success');
+
+      dispatchOneSignalEvent({
+        accessToken: session?.access_token,
+        targetUserIds: [activeConvo.other_user.id],
+        title: `⚔️ @${profile?.username || 'Birisi'} PvP daveti gönderdi`,
+        message: `${invite.gameTitle} (${invite.modeLabel}) oynamak için davet etti!`,
+      });
+    } else if (activeRoom.type === 'group' && activeGroup) {
+      let result = await client
+        .from('group_messages')
+        .insert({
+          group_id: activeGroup.id,
+          sender_id: user.id,
+          content: readableText,
+          pvp_data: invite,
+        })
+        .select('*, sender:sender_id(*)')
+        .single();
+
+      if (result.error) {
+        result = await client
+          .from('group_messages')
+          .insert({
+            group_id: activeGroup.id,
+            sender_id: user.id,
+            content: encodedFallback,
+          })
+          .select('*, sender:sender_id(*)')
+          .single();
+      }
+
+      if (result.error || !result.data) {
+        showToast('Grup PvP daveti gönderilemedi.', 'error');
+        return;
+      }
+
+      const savedMsg = { ...(result.data as GroupMessage), pvp_data: invite };
+      setGroupMessages((prev) =>
+        prev.some((m) => m.id === savedMsg.id) ? prev : [...prev, savedMsg]
+      );
+      scrollToBottom();
+      loadConversationsAndGroups();
+      showToast(`${invite.gameTitle} (${invite.modeLabel}) daveti gruba atıldı!`, 'success');
+
+      const recipientIds = groupMembers
+        .map((m) => m.user_id)
+        .filter((id) => id !== user.id);
+      dispatchOneSignalEvent({
+        accessToken: session?.access_token,
+        targetUserIds: recipientIds,
+        title: `⚔️ ${activeGroup.name} · PvP Daveti`,
+        message: `@${profile?.username || 'Üye'} ${invite.gameTitle} (${invite.modeLabel}) başlattı!`,
+      });
+    }
+  };
+
   const typingNames = Object.values(typingUsers);
 
   return (
@@ -939,7 +1069,14 @@ export function MessagesView({
                         isOnline={person.is_online}
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold truncate">@{person.username}</p>
+                        <p className="text-sm font-semibold truncate flex items-center gap-1">
+                          <span className="truncate">@{person.username}</span>
+                          <VerifiedBadge
+                            userId={person.id}
+                            verified={person.is_verified}
+                            size="sm"
+                          />
+                        </p>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                           {person.full_name || 'Sohbet başlat'}
                         </p>
@@ -975,12 +1112,17 @@ export function MessagesView({
                   {conversations.map((convo) => {
                     const isActive = activeRoom?.type === 'dm' && activeRoom.id === convo.id;
                     const unread = convo.unread_count || 0;
+                    const isPvpLast =
+                      Boolean(convo.last_message?.pvp_data) ||
+                      Boolean(convo.last_message?.content?.startsWith('[BIVIDEO_PVP]:'));
                     const previewText = convo.last_message
                       ? (convo.last_message.sender_id === user?.id ? 'Sen: ' : '') +
-                        (convo.last_message.content ||
-                          (convo.last_message.media_type === 'video'
-                            ? '🎥 Video gönderdi'
-                            : '📷 Fotoğraf gönderdi'))
+                        (isPvpLast
+                          ? '⚔️ PvP Oyun Daveti'
+                          : convo.last_message.content ||
+                            (convo.last_message.media_type === 'video'
+                              ? '🎥 Video gönderdi'
+                              : '📷 Fotoğraf gönderdi'))
                       : 'Sohbet başlatıldı';
                     return (
                       <button
@@ -1001,8 +1143,15 @@ export function MessagesView({
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold truncate">
-                              @{convo.other_user?.username || 'kullanici'}
+                            <span className="text-sm font-semibold truncate inline-flex items-center gap-1 min-w-0">
+                              <span className="truncate">
+                                @{convo.other_user?.username || 'kullanici'}
+                              </span>
+                              <VerifiedBadge
+                                userId={convo.other_user?.id}
+                                verified={convo.other_user?.is_verified}
+                                size="sm"
+                              />
                             </span>
                             {convo.last_message && (
                               <span className="text-[11px] text-zinc-400 whitespace-nowrap">
@@ -1078,10 +1227,13 @@ export function MessagesView({
                         </div>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                           {grp.last_message
-                            ? grp.last_message.content ||
-                              (grp.last_message.media_type === 'video'
-                                ? '🎥 Video gönderildi'
-                                : '📷 Fotoğraf gönderildi')
+                            ? grp.last_message.pvp_data ||
+                              grp.last_message.content?.startsWith('[BIVIDEO_PVP]:')
+                              ? '⚔️ PvP Oyun Daveti'
+                              : grp.last_message.content ||
+                                (grp.last_message.media_type === 'video'
+                                  ? '🎥 Video gönderildi'
+                                  : '📷 Fotoğraf gönderildi')
                             : `${memberCount} üye`}
                         </p>
                       </div>
@@ -1138,8 +1290,15 @@ export function MessagesView({
                         isOnline={activeConvo.other_user?.is_online}
                       />
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold group-hover:underline truncate">
-                          @{activeConvo.other_user?.username || 'kullanici'}
+                        <p className="text-sm font-semibold group-hover:underline truncate flex items-center gap-1">
+                          <span className="truncate">
+                            @{activeConvo.other_user?.username || 'kullanici'}
+                          </span>
+                          <VerifiedBadge
+                            userId={activeConvo.other_user?.id}
+                            verified={activeConvo.other_user?.is_verified}
+                            size="sm"
+                          />
                         </p>
                         <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                           {typingNames.length > 0
@@ -1270,9 +1429,11 @@ export function MessagesView({
                         key={msg.id}
                         id={msg.id}
                         isMine={msg.sender_id === user?.id}
+                        senderId={msg.sender_id}
                         content={msg.content}
                         mediaUrl={msg.media_url}
                         mediaType={msg.media_type}
+                        pvpData={msg.pvp_data}
                         createdAt={msg.created_at}
                         isRead={msg.is_read}
                         showReadReceipt={true}
@@ -1284,6 +1445,7 @@ export function MessagesView({
                         onSetJustificationScore={(score) =>
                           handleSetJustificationScore(msg.id, score)
                         }
+                        onJoinPvp={setActivePvpGame}
                       />
                     ))
                   )
@@ -1297,12 +1459,15 @@ export function MessagesView({
                       key={gm.id}
                       id={gm.id}
                       isMine={gm.sender_id === user?.id}
+                      senderId={gm.sender_id}
                       senderUsername={gm.sender?.username}
                       senderAvatarUrl={gm.sender?.avatar_url}
+                      senderIsVerified={gm.sender?.is_verified}
                       showSenderHeader={true}
                       content={gm.content}
                       mediaUrl={gm.media_url}
                       mediaType={gm.media_type}
+                      pvpData={gm.pvp_data}
                       createdAt={gm.created_at}
                       showReadReceipt={false}
                       reactions={reactionsMap[gm.id] || []}
@@ -1313,6 +1478,7 @@ export function MessagesView({
                       onSetJustificationScore={(score) =>
                         handleSetJustificationScore(gm.id, score)
                       }
+                      onJoinPvp={setActivePvpGame}
                     />
                   ))
                 )}
@@ -1413,19 +1579,29 @@ export function MessagesView({
                   }}
                   maxLength={2000}
                   placeholder="Mesaj veya bağlantı yaz..."
-                  className="flex-1 px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-zinc-950 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                  className="min-w-0 flex-1 px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-zinc-950 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/40"
                 />
                 <button
                   type="submit"
                   disabled={(!messageText.trim() && !pendingMedia) || sending}
                   aria-label="Mesaj gönder"
-                  className="min-w-[44px] min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white flex items-center justify-center transition-colors shrink-0"
+                  className="min-w-[42px] min-h-[42px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white flex items-center justify-center transition-colors shrink-0"
                 >
                   {sending ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <Send className="w-4 h-4" />
                   )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPvpInviteOpen(true)}
+                  aria-label="PvP oyunu gönder"
+                  title="PvP Oyunu Gönder"
+                  className="min-h-[42px] px-3 rounded-xl bg-gradient-to-r from-violet-600 to-rose-600 hover:from-violet-500 hover:to-rose-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm shadow-violet-500/20 transition-all active:scale-95"
+                >
+                  <Swords className="w-4 h-4 shrink-0" />
+                  <span>PvP Gönder</span>
                 </button>
               </form>
             </>
@@ -1456,6 +1632,47 @@ export function MessagesView({
           setActiveRoom(null);
           loadConversationsAndGroups();
         }}
+      />
+
+      {activeRoom && (profile || user) && (
+        <PvpInviteModal
+          open={pvpInviteOpen}
+          roomType={activeRoom.type}
+          roomId={activeRoom.id}
+          currentUser={
+            profile || {
+              id: user!.id,
+              username: user!.email?.split('@')[0] || 'oyuncu',
+              full_name: '',
+              avatar_url: null,
+              bio: '',
+              is_online: true,
+              is_private: false,
+              theme_preference: 'dark',
+              notifications_enabled: false,
+              weather_effect: 'none',
+              followers_count: 0,
+              following_count: 0,
+              posts_count: 0,
+              last_seen: new Date().toISOString(),
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            }
+          }
+          dmTargetUser={activeConvo?.other_user}
+          groupMembers={
+            groupMembers.length > 0 ? groupMembers : activeGroup?.members || []
+          }
+          onClose={() => setPvpInviteOpen(false)}
+          onSendInvite={handleSendPvpInvite}
+        />
+      )}
+
+      <PvpGameModal
+        invite={activePvpGame}
+        currentUserId={user?.id || ''}
+        currentUsername={profile?.username || user?.email?.split('@')[0] || 'oyuncu'}
+        onClose={() => setActivePvpGame(null)}
       />
     </div>
   );

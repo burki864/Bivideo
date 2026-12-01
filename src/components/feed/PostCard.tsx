@@ -14,6 +14,7 @@ import { useAuth } from '../../hooks/useAuth';
 import type { Post } from '../../types/database';
 import { formatCountTr, formatRelativeTimeTr, sanitizeMediaUrl } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { VideoPlayer } from './VideoPlayer';
 import { ShareToDmModal } from './ShareToDmModal';
 import { useToast } from '../ui/Toast';
@@ -202,10 +203,15 @@ export function PostCard({
               isOnline={post.profiles?.is_online}
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-sm">
+              <div className="flex items-center gap-1 text-sm">
                 <span className="font-semibold text-zinc-900 dark:text-zinc-100 group-hover:underline truncate">
                   @{post.profiles?.username || 'kullanici'}
                 </span>
+                <VerifiedBadge
+                  userId={post.user_id}
+                  verified={post.profiles?.is_verified}
+                  size="sm"
+                />
                 <span aria-hidden="true" className="text-zinc-400">
                   ·
                 </span>

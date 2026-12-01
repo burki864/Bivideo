@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth';
 import type { Post, Profile } from '../../types/database';
 import { formatCountTr, sanitizeMediaUrl } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { PostDetailModal } from '../feed/PostDetailModal';
 import { CommentsDrawer } from '../feed/CommentsDrawer';
 
@@ -218,6 +219,11 @@ export function ExploreView({ onProfileClick }: ExploreViewProps) {
                       <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                         @{person.username}
                       </p>
+                      <VerifiedBadge
+                        userId={person.id}
+                        verified={person.is_verified}
+                        size="sm"
+                      />
                       {person.is_private && (
                         <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
                       )}

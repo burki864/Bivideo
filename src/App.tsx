@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './hooks/useAuth';
+import { AppConfigProvider } from './hooks/useAppConfig';
 import { CallProvider } from './hooks/useCallManager';
 import { ToastProvider } from './components/ui/Toast';
 import { WeatherOverlay } from './components/ui/WeatherOverlay';
 import { NotificationPromptBanner } from './components/ui/NotificationPromptBanner';
+import { GitHubUpdateBanner } from './components/ui/GitHubUpdateBanner';
 import { CallOverlay } from './components/calls/CallOverlay';
 import { AuthView } from './components/auth/AuthView';
 import { AppShell } from './components/layout/AppShell';
@@ -79,6 +81,7 @@ function AppContent() {
         onOpenUpload={() => openUpload('post')}
       >
         <NotificationPromptBanner />
+        <GitHubUpdateBanner />
 
         <div key={`${activeTab}-${profileUserId || ''}`} className="animate-fade-up">
           {activeTab === 'feed' && (
@@ -141,9 +144,11 @@ function AppContent() {
 export default function App() {
   return (
     <ToastProvider>
-      <AuthProvider>
-        <AppContent />
-      </AuthProvider>
+      <AppConfigProvider>
+        <AuthProvider>
+          <AppContent />
+        </AuthProvider>
+      </AppConfigProvider>
     </ToastProvider>
   );
 }

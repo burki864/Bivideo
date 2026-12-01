@@ -1,15 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  BellRing,
   Camera,
   CheckCircle2,
   CloudRain,
   Database,
+  Download,
   Loader2,
   Lock,
   LogOut,
   Moon,
   Save,
+  ShieldCheck,
   Snowflake,
   Sparkles,
   Star,
@@ -18,13 +21,16 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
+import { useAppConfig } from '../../hooks/useAppConfig';
 import { useUsernameCheck } from '../../hooks/useUsernameCheck';
 import type { WeatherEffect } from '../../types/database';
 import { translateAuthErrorTr } from '../../utils/formatters';
 import { Avatar } from '../ui/Avatar';
+import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { AvatarCropModal } from './AvatarCropModal';
 import { CloseFriendsModal } from '../stories/CloseFriendsModal';
 import { SupabaseSetupModal } from '../setup/SupabaseSetupModal';
+import { AdminNotificationPanel } from '../admin/AdminNotificationPanel';
 import { useToast } from '../ui/Toast';
 
 export function SettingsView() {
@@ -40,6 +46,7 @@ export function SettingsView() {
     refreshProfile,
     signOut,
   } = useAuth();
+  const { apkDownloadUrl } = useAppConfig();
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -53,6 +60,7 @@ export function SettingsView() {
   const [cropSrc, setCropSrc] = useState<string | null>(null);
   const [closeFriendsOpen, setCloseFriendsOpen] = useState(false);
   const [sqlModalOpen, setSqlModalOpen] = useState(false);
+  const [adminPanelOpen, setAdminPanelOpen] = useState(false);
 
   useEffect(() => {
     if (profile) {
@@ -227,7 +235,10 @@ export function SettingsView() {
         <div className="flex items-center gap-4 min-w-0">
           <Avatar src={profile?.avatar_url} username={profile?.username} size="xl" />
           <div className="min-w-0">
-            <p className="font-semibold text-sm truncate">@{profile?.username}</p>
+            <p className="font-semibold text-sm truncate flex items-center gap-1.5">
+              <span className="truncate">@{profile?.username}</span>
+              <VerifiedBadge userId={profile?.id} verified={profile?.is_verified} size="sm" />
+            </p>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               Yeni fotoğraf yükle ve dilediğin gibi kırp.
             </p>
@@ -520,6 +531,61 @@ export function SettingsView() {
         </div>
       </section>
 
+      {/* Android APK İndirme Kartı (Yönetici link girdiğinde görünür) */}
+      {apkDownloadUrl && (
+        <section className="rounded-2xl border border-emerald-500/25 bg-white dark:bg-zinc-900/70 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0 mt-0.5">
+              <Download className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-display font-semibold text-base">
+                Bivideo Android APK İndir
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Bivideo Android uygulamasının güncel APK kurulum dosyasını doğrudan cihazına indir.
+              </p>
+            </div>
+          </div>
+
+          <a
+            href={apkDownloadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download className="w-4 h-4" />
+            <span>APK İndir</span>
+          </a>
+        </section>
+      )}
+
+      {/* Yönetici Paneli (Mavi Tik, APK Linki, Push Bildirim, GitHub) */}
+      <section className="rounded-2xl border border-rose-500/25 bg-white dark:bg-zinc-900/70 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0 mt-0.5">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="font-display font-semibold text-base">
+              Yönetici Paneli
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Kullanıcılara mavi tik ver, APK indirme linki ekle, OneSignal bildirimi ve GitHub sürüm duyurusu gönder.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setAdminPanelOpen(true)}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+        >
+          <ShieldCheck className="w-4 h-4" />
+          <span>Yönetici Panelini Aç</span>
+        </button>
+      </section>
+
       {/* Veritabanı Şeması ve Çıkış */}
       <section className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900/70 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <button
@@ -553,6 +619,11 @@ export function SettingsView() {
       <CloseFriendsModal
         open={closeFriendsOpen}
         onClose={() => setCloseFriendsOpen(false)}
+      />
+
+      <AdminNotificationPanel
+        open={adminPanelOpen}
+        onClose={() => setAdminPanelOpen(false)}
       />
 
       <SupabaseSetupModal open={sqlModalOpen} onClose={() => setSqlModalOpen(false)} />
